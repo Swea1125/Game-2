@@ -1,42 +1,269 @@
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
+const TILE_SIZE = 40;
+const COLS = canvas.width / TILE_SIZE;  // 32
+const ROWS = canvas.height / TILE_SIZE; // 18
+
+const TERRAIN = {
+    GRASS: 0,
+    FOREST: 1,
+    RIVER: 2,
+    MOUNTAIN: 3,
+    CASTLE: 4,
+    VILLAGE: 5,
+    UNEXPLORED: 6,
+};
+
 const gameState = {
     gold: 100,
     wood: 50,
     population: 5,
+    time: 0,
     lastTime: 0,
 };
 
-/**
- * Update game logic each frame.
- * @param {number} dt - Delta time in seconds.
- */
-function update(dt) {
-    // Future game logic (resource generation, unit movement, AI) goes here.
+// 32x18 hand-crafted strategy map
+// 0: Grass, 1: Forest, 2: River, 3: Mountain, 4: Castle, 5: Village, 6: Unexplored
+const mapGrid = [
+    [6, 6, 6, 6, 6, 6, 3, 3, 1, 1, 0, 0, 2, 0, 0, 1, 1, 3, 3, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 6, 6, 6, 6, 3, 3, 1, 1, 0, 0, 2, 2, 0, 5, 0, 1, 1, 3, 3, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 6, 6, 6, 3, 3, 1, 1, 0, 0, 2, 2, 0, 0, 0, 0, 0, 1, 1, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 6, 6, 1, 1, 0, 0, 0, 0, 2, 2, 0, 0, 4, 0, 0, 0, 0, 1, 1, 1, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 6, 1, 1, 0, 0, 5, 0, 2, 2, 0, 0, 0, 0, 0, 0, 5, 0, 0, 1, 1, 0, 0, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 1, 1, 0, 0, 0, 0, 0, 2, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 1, 0, 0, 1, 1, 0, 2, 2, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 6, 6, 6, 6, 6, 6, 6],
+    [0, 0, 0, 1, 1, 1, 0, 2, 0, 0, 0, 1, 0, 0, 5, 0, 1, 1, 0, 0, 0, 0, 5, 0, 0, 0, 6, 6, 6, 6, 6, 6],
+    [0, 0, 5, 0, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 6, 6, 6, 6, 6, 6],
+    [0, 0, 0, 0, 0, 0, 2, 0, 0, 4, 0, 0, 0, 2, 2, 2, 0, 0, 0, 1, 1, 0, 0, 1, 1, 3, 3, 6, 6, 6, 6, 6],
+    [1, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 2, 2, 0, 2, 2, 0, 1, 1, 1, 0, 0, 0, 3, 3, 3, 6, 6, 6, 6, 6],
+    [1, 1, 0, 0, 2, 2, 0, 0, 5, 0, 0, 2, 2, 0, 0, 0, 2, 2, 0, 1, 0, 0, 5, 0, 0, 3, 6, 6, 6, 6, 6, 6],
+    [3, 1, 0, 2, 2, 0, 0, 0, 0, 0, 2, 2, 0, 0, 1, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 6, 6],
+    [3, 3, 0, 2, 0, 0, 1, 1, 0, 0, 2, 0, 0, 1, 1, 1, 0, 0, 2, 2, 0, 0, 0, 1, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 3, 2, 2, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 2, 2, 0, 1, 1, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 6, 2, 0, 0, 0, 1, 0, 0, 5, 2, 0, 0, 0, 0, 0, 5, 0, 0, 0, 2, 2, 1, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 6, 6, 6, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    [6, 6, 6, 6, 6, 6, 6, 0, 0, 0, 0, 2, 2, 0, 0, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+];
+
+// Deterministic pseudo-random helper for consistent tile details
+function tileHash(col, row) {
+    const n = Math.sin(col * 127.1 + row * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
 }
 
-/**
- * Render the game world and HUD onto the canvas.
- */
+function drawGrass(x, y, col, row) {
+    const h = tileHash(col, row);
+    ctx.fillStyle = h > 0.5 ? "#3f6d3a" : "#3a6535";
+    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+    // Subtle grass tufts
+    if (h > 0.65) {
+        ctx.fillStyle = "#4d8046";
+        ctx.fillRect(x + 8, y + 12, 3, 5);
+        ctx.fillRect(x + 13, y + 14, 2, 4);
+    } else if (h < 0.25) {
+        ctx.fillStyle = "#335b2f";
+        ctx.fillRect(x + 24, y + 26, 3, 4);
+    }
+}
+
+function drawRiver(x, y, col, row) {
+    // Sandy/grassy bank base
+    ctx.fillStyle = "#2b6cb0";
+    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+    // Animated water shimmer
+    const wave = Math.sin(gameState.time * 2.5 + col * 0.8 + row * 0.6);
+    ctx.fillStyle = wave > 0 ? "rgba(144, 205, 244, 0.35)" : "rgba(99, 179, 237, 0.2)";
+    ctx.fillRect(x + 6, y + 12 + wave * 2, 16, 3);
+    ctx.fillRect(x + 18, y + 26 - wave * 2, 14, 2);
+}
+
+function drawForest(x, y, col, row) {
+    drawGrass(x, y, col, row);
+
+    const trees = [
+        { dx: 12, dy: 14, r: 9, color: "#1e4620" },
+        { dx: 27, dy: 17, r: 8, color: "#255227" },
+        { dx: 19, dy: 27, r: 10, color: "#1a3d1c" },
+    ];
+
+    for (const t of trees) {
+        // Tree shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.22)";
+        ctx.beginPath();
+        ctx.ellipse(x + t.dx + 2, y + t.dy + 5, t.r, t.r * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tree canopy
+        ctx.fillStyle = t.color;
+        ctx.beginPath();
+        ctx.arc(x + t.dx, y + t.dy, t.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Highlight
+        ctx.fillStyle = "#316834";
+        ctx.beginPath();
+        ctx.arc(x + t.dx - 2, y + t.dy - 2, t.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawMountain(x, y, col, row) {
+    drawGrass(x, y, col, row);
+
+    // Main peak shadow
+    ctx.fillStyle = "#4a5568";
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + TILE_SIZE - 4);
+    ctx.lineTo(x + TILE_SIZE / 2, y + 5);
+    ctx.lineTo(x + TILE_SIZE - 4, y + TILE_SIZE - 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lit left face
+    ctx.fillStyle = "#718096";
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + TILE_SIZE - 4);
+    ctx.lineTo(x + TILE_SIZE / 2, y + 5);
+    ctx.lineTo(x + TILE_SIZE / 2, y + TILE_SIZE - 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snow cap
+    ctx.fillStyle = "#edf2f7";
+    ctx.beginPath();
+    ctx.moveTo(x + TILE_SIZE / 2, y + 5);
+    ctx.lineTo(x + TILE_SIZE / 2 - 7, y + 16);
+    ctx.lineTo(x + TILE_SIZE / 2, y + 13);
+    ctx.lineTo(x + TILE_SIZE / 2 + 7, y + 16);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function drawCastle(x, y, col, row) {
+    drawGrass(x, y, col, row);
+
+    // Stone courtyard shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+    ctx.fillRect(x + 6, y + 28, 28, 8);
+
+    // Main keep
+    ctx.fillStyle = "#a0aec0";
+    ctx.fillRect(x + 8, y + 14, 24, 18);
+
+    // Side towers
+    ctx.fillStyle = "#cbd5e0";
+    ctx.fillRect(x + 6, y + 10, 8, 22);
+    ctx.fillRect(x + 26, y + 10, 8, 22);
+
+    // Crenellations
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(x + 6, y + 7, 3, 3);
+    ctx.fillRect(x + 11, y + 7, 3, 3);
+    ctx.fillRect(x + 26, y + 7, 3, 3);
+    ctx.fillRect(x + 31, y + 7, 3, 3);
+
+    // Gate
+    ctx.fillStyle = "#4a3219";
+    ctx.fillRect(x + 16, y + 22, 8, 10);
+
+    // Banner
+    ctx.fillStyle = "#e53e3e";
+    ctx.fillRect(x + 19, y + 4, 2, 10);
+    ctx.fillRect(x + 21, y + 4, 6, 4);
+}
+
+function drawVillage(x, y, col, row) {
+    drawGrass(x, y, col, row);
+
+    const houses = [
+        { dx: 8, dy: 14 },
+        { dx: 22, dy: 20 },
+    ];
+
+    for (const h of houses) {
+        // Wall
+        ctx.fillStyle = "#e2d5b5";
+        ctx.fillRect(x + h.dx, y + h.dy + 4, 10, 8);
+
+        // Pitched roof
+        ctx.fillStyle = "#9b2c2c";
+        ctx.beginPath();
+        ctx.moveTo(x + h.dx - 2, y + h.dy + 5);
+        ctx.lineTo(x + h.dx + 5, y + h.dy - 2);
+        ctx.lineTo(x + h.dx + 12, y + h.dy + 5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Warm window
+        ctx.fillStyle = "#f6e05e";
+        ctx.fillRect(x + h.dx + 4, y + h.dy + 7, 3, 3);
+    }
+}
+
+function drawUnexplored(x, y, col, row) {
+    ctx.fillStyle = "#171c24";
+    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+    // Subtle drifting mist
+    const drift = Math.sin(gameState.time * 0.8 + col * 0.5 + row * 0.7);
+    ctx.fillStyle = `rgba(45, 55, 72, ${0.28 + drift * 0.08})`;
+    ctx.beginPath();
+    ctx.arc(x + TILE_SIZE / 2 + drift * 3, y + TILE_SIZE / 2, 14, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function update(dt) {
+    gameState.time += dt;
+}
+
 function render() {
-    // Clear canvas
-    ctx.fillStyle = "#2c4a2e";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Draw subtle tile grid
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+    for (let row = 0; row < ROWS; row++) {
+        for (let col = 0; col < COLS; col++) {
+            const tile = mapGrid[row][col];
+            const x = col * TILE_SIZE;
+            const y = row * TILE_SIZE;
+
+            switch (tile) {
+                case TERRAIN.GRASS:
+                    drawGrass(x, y, col, row);
+                    break;
+                case TERRAIN.FOREST:
+                    drawForest(x, y, col, row);
+                    break;
+                case TERRAIN.RIVER:
+                    drawRiver(x, y, col, row);
+                    break;
+                case TERRAIN.MOUNTAIN:
+                    drawMountain(x, y, col, row);
+                    break;
+                case TERRAIN.CASTLE:
+                    drawCastle(x, y, col, row);
+                    break;
+                case TERRAIN.VILLAGE:
+                    drawVillage(x, y, col, row);
+                    break;
+                case TERRAIN.UNEXPLORED:
+                    drawUnexplored(x, y, col, row);
+                    break;
+            }
+        }
+    }
+
+    // Subtle grid overlay
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
     ctx.lineWidth = 1;
-    const tileSize = 64;
-
-    for (let x = 0; x <= canvas.width; x += tileSize) {
+    for (let x = 0; x <= canvas.width; x += TILE_SIZE) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, canvas.height);
         ctx.stroke();
     }
-
-    for (let y = 0; y <= canvas.height; y += tileSize) {
+    for (let y = 0; y <= canvas.height; y += TILE_SIZE) {
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(canvas.width, y);
@@ -44,21 +271,17 @@ function render() {
     }
 
     // Top HUD bar
-    ctx.fillStyle = "rgba(15, 20, 28, 0.8)";
-    ctx.fillRect(0, 0, canvas.width, 48);
+    ctx.fillStyle = "rgba(15, 20, 28, 0.82)";
+    ctx.fillRect(0, 0, canvas.width, 44);
 
     ctx.fillStyle = "#f1f5f9";
-    ctx.font = "600 16px system-ui, sans-serif";
+    ctx.font = "600 15px system-ui, sans-serif";
     ctx.textBaseline = "middle";
-    ctx.fillText(`Gold: ${gameState.gold}`, 24, 24);
-    ctx.fillText(`Wood: ${gameState.wood}`, 150, 24);
-    ctx.fillText(`Population: ${gameState.population}`, 276, 24);
+    ctx.fillText(`Gold: ${gameState.gold}`, 24, 22);
+    ctx.fillText(`Wood: ${gameState.wood}`, 140, 22);
+    ctx.fillText(`Population: ${gameState.population}`, 256, 22);
 }
 
-/**
- * Main animation loop.
- * @param {number} timestamp
- */
 function gameLoop(timestamp) {
     const dt = (timestamp - gameState.lastTime) / 1000;
     gameState.lastTime = timestamp;
@@ -69,7 +292,6 @@ function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 }
 
-// Start the game loop
 requestAnimationFrame((timestamp) => {
     gameState.lastTime = timestamp;
     gameLoop(timestamp);
