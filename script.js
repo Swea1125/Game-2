@@ -23,6 +23,29 @@ const gameState = {
     lastTime: 0,
 };
 
+const playerKingdom = {
+    name: "Player Kingdom",
+    castle: { col: 9, row: 9 },
+    territory: new Set(),
+};
+
+function initPlayerKingdom(radius = 2) {
+    const { col: cx, row: cy } = playerKingdom.castle;
+    for (let r = cy - radius; r <= cy + radius; r++) {
+        for (let c = cx - radius; c <= cx + radius; c++) {
+            if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+                if (mapGrid[r][c] !== TERRAIN.UNEXPLORED) {
+                    playerKingdom.territory.add(`${c},${r}`);
+                }
+            }
+        }
+    }
+}
+
+function isPlayerTile(col, row) {
+    return playerKingdom.territory.has(`${col},${row}`);
+}
+
 // 32x18 hand-crafted strategy map
 // 0: Grass, 1: Forest, 2: River, 3: Mountain, 4: Castle, 5: Village, 6: Unexplored
 const mapGrid = [
@@ -215,6 +238,62 @@ function drawUnexplored(x, y, col, row) {
     ctx.fill();
 }
 
+function drawKingdomBoundary() {
+    // Subtle territory tint
+    ctx.fillStyle = "rgba(59, 130, 246, 0.14)";
+    for (const key of playerKingdom.territory) {
+        const [col, row] = key.split(",").map(Number);
+        ctx.fillRect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    }
+
+    // Crisp outer boundary lines
+    ctx.strokeStyle = "#60a5fa";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+
+    for (const key of playerKingdom.territory) {
+        const [col, row] = key.split(",").map(Number);
+        const x = col * TILE_SIZE;
+        const y = row * TILE_SIZE;
+
+        if (!isPlayerTile(col, row - 1)) {
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + TILE_SIZE, y);
+            ctx.stroke();
+        }
+        if (!isPlayerTile(col, row + 1)) {
+            ctx.beginPath();
+            ctx.moveTo(x, y + TILE_SIZE);
+            ctx.lineTo(x + TILE_SIZE, y + TILE_SIZE);
+            ctx.stroke();
+        }
+        if (!isPlayerTile(col - 1, row)) {
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y + TILE_SIZE);
+            ctx.stroke();
+        }
+        if (!isPlayerTile(col + 1, row)) {
+            ctx.beginPath();
+            ctx.moveTo(x + TILE_SIZE, y);
+            ctx.lineTo(x + TILE_SIZE, y + TILE_SIZE);
+            ctx.stroke();
+        }
+    }
+
+    // Kingdom label above central castle
+    const labelX = playerKingdom.castle.col * TILE_SIZE + TILE_SIZE / 2;
+    const labelY = playerKingdom.castle.row * TILE_SIZE - 8;
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
+    ctx.fillRect(labelX - 50, labelY - 9, 100, 18);
+    ctx.fillStyle = "#93c5fd";
+    ctx.fillText(playerKingdom.name, labelX, labelY);
+    ctx.textAlign = "left";
+}
+
 function update(dt) {
     gameState.time += dt;
 }
@@ -254,6 +333,9 @@ function render() {
         }
     }
 
+    // Kingdom territory & boundary
+    drawKingdomBoundary();
+
     // Subtle grid overlay
     ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
     ctx.lineWidth = 1;
@@ -291,6 +373,8 @@ function gameLoop(timestamp) {
 
     requestAnimationFrame(gameLoop);
 }
+
+initPlayerKingdom(2);
 
 requestAnimationFrame((timestamp) => {
     gameState.lastTime = timestamp;
