@@ -4,6 +4,10 @@ const ctx = canvas.getContext("2d");
 const TILE_SIZE = 40;
 const COLS = canvas.width / TILE_SIZE;  // 32
 const ROWS = canvas.height / TILE_SIZE; // 18
+const ZONE_COLS = 8;
+const ZONE_ROWS = 6;
+const ZONES_X = COLS / ZONE_COLS; // 4
+const ZONES_Y = ROWS / ZONE_ROWS; // 3
 
 const TERRAIN = {
     GRASS: 0,
@@ -21,7 +25,74 @@ const gameState = {
     population: 5,
     time: 0,
     lastTime: 0,
+    hoveredZone: null,
+    selectedZone: null,
 };
+
+const ZONE_NAMES = [
+    "Frostpeak Wilds", "Highland Pass", "Eastern Ridge", "Shadowed Frontier",
+    "Western Woods", "Heartland", "Riverbend", "Mistwood",
+    "Southern Crags", "Greenvale", "Sunlit Plains", "Faravel",
+];
+
+const zones = [];
+
+function initZones() {
+    for (let zy = 0; zy < ZONES_Y; zy++) {
+        for (let zx = 0; zx < ZONES_X; zx++) {
+            const id = zy * ZONES_X + zx;
+            let gold = 0;
+            let wood = 0;
+            let food = 0;
+            let unexploredCount = 0;
+            const totalTiles = ZONE_COLS * ZONE_ROWS;
+
+            for (let r = zy * ZONE_ROWS; r < (zy + 1) * ZONE_ROWS; r++) {
+                for (let c = zx * ZONE_COLS; c < (zx + 1) * ZONE_COLS; c++) {
+                    const t = mapGrid[r][c];
+                    if (t === TERRAIN.FOREST) wood += 2;
+                    else if (t === TERRAIN.VILLAGE) { gold += 5; food += 4; }
+                    else if (t === TERRAIN.CASTLE) gold += 10;
+                    else if (t === TERRAIN.MOUNTAIN) gold += 3;
+                    else if (t === TERRAIN.GRASS) food += 1;
+                    else if (t === TERRAIN.UNEXPLORED) unexploredCount++;
+                }
+            }
+
+            const isPlayerStart = zx === 1 && zy === 1;
+            const isUnexplored = unexploredCount > totalTiles * 0.6;
+
+            let owner = "Neutral";
+            let captureStatus = "Capturable";
+            if (isPlayerStart) {
+                owner = "Player";
+                captureStatus = "Owned";
+            } else if (isUnexplored) {
+                owner = "Unexplored";
+                captureStatus = "Locked (Unexplored)";
+            }
+
+            zones.push({
+                id,
+                name: ZONE_NAMES[id] || `Zone ${id + 1}`,
+                zx,
+                zy,
+                owner,
+                captureStatus,
+                resources: { gold, wood, food },
+            });
+        }
+    }
+}
+
+function getZoneAtPixel(px, py) {
+    const col = Math.floor(px / TILE_SIZE);
+    const row = Math.floor(py / TILE_SIZE);
+    const zx = Math.floor(col / ZONE_COLS);
+    const zy = Math.floor(row / ZONE_ROWS);
+    if (zx < 0 || zx >= ZONES_X || zy < 0 || zy >= ZONES_Y) return null;
+    return zones[zy * ZONES_X + zx];
+}
 
 const playerKingdom = {
     name: "Player Kingdom",
@@ -294,6 +365,87 @@ function drawKingdomBoundary() {
     ctx.textAlign = "left";
 }
 
+function drawZones() {
+    const zoneW = ZONE_COLS * TILE_SIZE;
+    const zoneH = ZONE_ROWS * TILE_SIZE;
+
+    for (const z of zones) {
+        const x = z.zx * zoneW;
+        const y = z.zy * zoneH;
+
+        // Subtle dashed zone border
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, zoneW, zoneH);
+        ctx.restore();
+
+        // Highlight hovered or selected zone
+        const isSelected = gameState.selectedZone && gameState.selectedZone.id === z.id;
+        const isHovered = gameState.hoveredZone && gameState.hoveredZone.id === z.id;
+
+        if (isSelected || isHovered) {
+            ctx.fillStyle = isSelected ? "rgba(250, 204, 21, 0.12)" : "rgba(255, 255, 255, 0.08)";
+            ctx.fillRect(x, y, zoneW, zoneH);
+
+            ctx.strokeStyle = isSelected ? "#facc15" : "rgba(255, 255, 255, 0.55)";
+            ctx.lineWidth = isSelected ? 2.5 : 1.5;
+            ctx.strokeRect(x + 1, y + 1, zoneW - 2, zoneH - 2);
+        }
+    }
+}
+
+function drawZoneInfoPanel() {
+    const z = gameState.selectedZone;
+    if (!z) return;
+
+    const panelW = 260;
+    const panelH = 148;
+    const px = canvas.width - panelW - 16;
+    const py = canvas.height - panelH - 16;
+
+    // Panel background
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, panelW, panelH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Title
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "700 16px system-ui, sans-serif";
+    ctx.textBaseline = "top";
+    ctx.fillText(z.name, px + 14, py + 14);
+
+    // Ownership & Capture Status
+    const ownerColor =
+        z.owner === "Player" ? "#60a5fa" :
+        z.owner === "Neutral" ? "#facc15" : "#94a3b8";
+
+    ctx.font = "600 13px system-ui, sans-serif";
+    ctx.fillStyle = ownerColor;
+    ctx.fillText(`Owner: ${z.owner}`, px + 14, py + 42);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(`Status: ${z.captureStatus}`, px + 14, py + 64);
+
+    // Resources
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.fillText("ZONE RESOURCES", px + 14, py + 92);
+
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = "500 13px system-ui, sans-serif";
+    ctx.fillText(
+        `Gold: +${z.resources.gold}   Wood: +${z.resources.wood}   Food: +${z.resources.food}`,
+        px + 14,
+        py + 114
+    );
+}
+
 function update(dt) {
     gameState.time += dt;
 }
@@ -336,6 +488,10 @@ function render() {
     // Kingdom territory & boundary
     drawKingdomBoundary();
 
+    // Interactive territory zones
+    drawZones();
+    drawZoneInfoPanel();
+
     // Subtle grid overlay
     ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
     ctx.lineWidth = 1;
@@ -374,7 +530,29 @@ function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 }
 
+canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const mx = (e.clientX - rect.left) * scaleX;
+    const my = (e.clientY - rect.top) * scaleY;
+    gameState.hoveredZone = getZoneAtPixel(mx, my);
+});
+
+canvas.addEventListener("click", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const mx = (e.clientX - rect.left) * scaleX;
+    const my = (e.clientY - rect.top) * scaleY;
+    const clicked = getZoneAtPixel(mx, my);
+    if (clicked) {
+        gameState.selectedZone = clicked;
+    }
+});
+
 initPlayerKingdom(2);
+initZones();
 
 requestAnimationFrame((timestamp) => {
     gameState.lastTime = timestamp;
