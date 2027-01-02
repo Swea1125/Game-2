@@ -28,6 +28,7 @@ const gameState = {
     level: 1,
     resourceTimer: 0,
     enemyAiTimer: 0,
+    enemyResources: { gold: 80, wood: 40, food: 60, stone: 20 },
     time: 0,
     lastTime: 0,
     hoveredZone: null,
@@ -751,6 +752,39 @@ function updateEnemyAI(dt) {
 
         if (bestPath) {
             e.path = bestPath;
+        }
+    }
+
+    // Enemy competes by recruiting new soldiers with collected resources
+    if (
+        enemySoldiers.length < 6 &&
+        gameState.enemyResources.gold >= 30 &&
+        gameState.enemyResources.wood >= 20 &&
+        gameState.enemyResources.food >= 20
+    ) {
+        const cx = 20;
+        const cy = 6;
+        for (let r = cy - 2; r <= cy + 2; r++) {
+            let spawned = false;
+            for (let c = cx - 2; c <= cx + 2; c++) {
+                if (isTileWalkable(c, r, { id: -1 })) {
+                    gameState.enemyResources.gold -= 30;
+                    gameState.enemyResources.wood -= 20;
+                    gameState.enemyResources.food -= 20;
+                    enemySoldiers.push({
+                        id: 100 + enemySoldiers.length + 1,
+                        col: c,
+                        row: r,
+                        x: c * TILE_SIZE,
+                        y: r * TILE_SIZE,
+                        path: [],
+                        moveRange: 3,
+                    });
+                    spawned = true;
+                    break;
+                }
+            }
+            if (spawned) break;
         }
     }
 }
