@@ -811,6 +811,9 @@ function isTileWalkable(col, row, movingSoldier) {
     if (t === TERRAIN.MOUNTAIN || t === TERRAIN.RIVER || t === TERRAIN.UNEXPLORED) {
         return false;
     }
+    if (collidesWithObstacle(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2)) {
+        return false;
+    }
     return (
         !soldiers.some((s) => s.id !== movingSoldier.id && s.col === col && s.row === row) &&
         !enemySoldiers.some((e) => e.id !== movingSoldier.id && e.col === col && e.row === row)
@@ -1069,6 +1072,9 @@ function captureZone(zone) {
 }
 
 function canAfford(cost) {
+    if (collidesWithObstacle(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2)) {
+        return false;
+    }
     return (
         gameState.gold >= (cost.gold || 0) &&
         gameState.wood >= (cost.wood || 0) &&
@@ -1591,6 +1597,9 @@ function gameLoop(timestamp) {
 }
 
 function isInsideRestartBtn(mx, my) {
+    if (collidesWithObstacle(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2)) {
+        return false;
+    }
     return (
         mx >= RESTART_BTN.x &&
         mx <= RESTART_BTN.x + RESTART_BTN.w &&
