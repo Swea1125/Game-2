@@ -22,11 +22,22 @@ const TERRAIN = {
 const gameState = {
     gold: 100,
     wood: 50,
-    population: 5,
+    food: 80,
+    stone: 30,
+    units: 5,
+    level: 1,
     time: 0,
     lastTime: 0,
     hoveredZone: null,
     selectedZone: null,
+    restartHovered: false,
+};
+
+const RESTART_BTN = {
+    x: canvas.width - 116,
+    y: 8,
+    w: 100,
+    h: 28,
 };
 
 const ZONE_NAMES = [
@@ -423,7 +434,7 @@ function drawZoneInfoPanel() {
     // Ownership & Capture Status
     const ownerColor =
         z.owner === "Player" ? "#60a5fa" :
-        z.owner === "Neutral" ? "#facc15" : "#94a3b8";
+            z.owner === "Neutral" ? "#facc15" : "#94a3b8";
 
     ctx.font = "600 13px system-ui, sans-serif";
     ctx.fillStyle = ownerColor;
@@ -509,15 +520,68 @@ function render() {
     }
 
     // Top HUD bar
-    ctx.fillStyle = "rgba(15, 20, 28, 0.82)";
+    ctx.fillStyle = "rgba(15, 20, 28, 0.88)";
     ctx.fillRect(0, 0, canvas.width, 44);
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, 44);
+    ctx.lineTo(canvas.width, 44);
+    ctx.stroke();
 
-    ctx.fillStyle = "#f1f5f9";
-    ctx.font = "600 15px system-ui, sans-serif";
+    const capturedCount = zones.filter((z) => z.owner === "Player").length;
+
+    ctx.font = "600 14px system-ui, sans-serif";
     ctx.textBaseline = "middle";
-    ctx.fillText(`Gold: ${gameState.gold}`, 24, 22);
-    ctx.fillText(`Wood: ${gameState.wood}`, 140, 22);
-    ctx.fillText(`Population: ${gameState.population}`, 256, 22);
+    ctx.textAlign = "left";
+
+    // Resources & stats
+    ctx.fillStyle = "#facc15";
+    ctx.fillText(`Gold: ${gameState.gold}`, 18, 22);
+
+    ctx.fillStyle = "#a3e635";
+    ctx.fillText(`Wood: ${gameState.wood}`, 120, 22);
+
+    ctx.fillStyle = "#fb923c";
+    ctx.fillText(`Food: ${gameState.food}`, 224, 22);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(`Stone: ${gameState.stone}`, 324, 22);
+
+    ctx.fillStyle = "#60a5fa";
+    ctx.fillText(`Territories: ${capturedCount}/${zones.length}`, 434, 22);
+
+    ctx.fillStyle = "#f472b6";
+    ctx.fillText(`Units: ${gameState.units}`, 590, 22);
+
+    // Clear Level Indicator badge
+    const lvlX = canvas.width - 230;
+    ctx.fillStyle = "rgba(59, 130, 246, 0.22)";
+    ctx.strokeStyle = "#60a5fa";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(lvlX, 8, 96, 28, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#eff6ff";
+    ctx.font = "700 13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`LEVEL ${gameState.level}`, lvlX + 48, 22);
+
+    // Restart Button
+    ctx.fillStyle = gameState.restartHovered ? "#dc2626" : "#b91c1c";
+    ctx.strokeStyle = "#fca5a5";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(RESTART_BTN.x, RESTART_BTN.y, RESTART_BTN.w, RESTART_BTN.h, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "600 13px system-ui, sans-serif";
+    ctx.fillText("Restart", RESTART_BTN.x + RESTART_BTN.w / 2, RESTART_BTN.y + RESTART_BTN.h / 2);
+    ctx.textAlign = "left";
 }
 
 function gameLoop(timestamp) {
@@ -530,13 +594,42 @@ function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 }
 
+function isInsideRestartBtn(mx, my) {
+    return (
+        mx >= RESTART_BTN.x &&
+        mx <= RESTART_BTN.x + RESTART_BTN.w &&
+        my >= RESTART_BTN.y &&
+        my <= RESTART_BTN.y + RESTART_BTN.h
+    );
+}
+
+function restartGame() {
+    gameState.gold = 100;
+    gameState.wood = 50;
+    gameState.food = 80;
+    gameState.stone = 30;
+    gameState.units = 5;
+    gameState.level = 1;
+    gameState.selectedZone = null;
+    gameState.hoveredZone = null;
+
+    playerKingdom.territory.clear();
+    initPlayerKingdom(2);
+
+    zones.length = 0;
+    initZones();
+}
+
 canvas.addEventListener("mousemove", (e) => {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
     const mx = (e.clientX - rect.left) * scaleX;
     const my = (e.clientY - rect.top) * scaleY;
-    gameState.hoveredZone = getZoneAtPixel(mx, my);
+
+    gameState.restartHovered = isInsideRestartBtn(mx, my);
+    canvas.style.cursor = gameState.restartHovered ? "pointer" : "default";
+    gameState.hoveredZone = my > 44 ? getZoneAtPixel(mx, my) : null;
 });
 
 canvas.addEventListener("click", (e) => {
@@ -545,11 +638,19 @@ canvas.addEventListener("click", (e) => {
     const scaleY = canvas.height / rect.height;
     const mx = (e.clientX - rect.left) * scaleX;
     const my = (e.clientY - rect.top) * scaleY;
-    const clicked = getZoneAtPixel(mx, my);
-    if (clicked) {
-        gameState.selectedZone = clicked;
-    }
-});
+
+        if (isInsideRestartBtn(mx, my)) {
+            restartGame();
+            return;
+        }
+
+        if (my > 44) {
+            const clicked = getZoneAtPixel(mx, my);
+            if (clicked) {
+                gameState.selectedZone = clicked;
+            }
+        }
+    });
 
 initPlayerKingdom(2);
 initZones();
