@@ -118,6 +118,130 @@ const BUILD_TYPES = [
 ];
 
 const buildings = [];
+const movingObstacles = [];
+
+function initMovingObstacles() {
+    movingObstacles.length = 0;
+    movingObstacles.push(
+        {
+            type: "rock",
+            x: 12 * TILE_SIZE + TILE_SIZE / 2,
+            y: 8 * TILE_SIZE + TILE_SIZE / 2,
+            baseX: 12 * TILE_SIZE + TILE_SIZE / 2,
+            baseY: 8 * TILE_SIZE + TILE_SIZE / 2,
+            range: 90,
+            speed: 1.4,
+            radius: 14,
+        },
+        {
+            type: "barrier",
+            x: 15 * TILE_SIZE + TILE_SIZE / 2,
+            y: 9 * TILE_SIZE + TILE_SIZE / 2,
+            length: 34,
+            angle: 0,
+            speed: 1.8,
+            radius: 8,
+        },
+        {
+            type: "cart",
+            x: 11 * TILE_SIZE + TILE_SIZE / 2,
+            y: 11 * TILE_SIZE + TILE_SIZE / 2,
+            minX: 11 * TILE_SIZE + TILE_SIZE / 2,
+            maxX: 16 * TILE_SIZE + TILE_SIZE / 2,
+            vx: 65,
+            radius: 14,
+        }
+    );
+}
+
+function updateMovingObstacles(dt) {
+    for (const obs of movingObstacles) {
+        if (obs.type === "rock") {
+            obs.x = obs.baseX + Math.sin(gameState.time * obs.speed) * obs.range;
+        } else if (obs.type === "barrier") {
+            obs.angle += obs.speed * dt;
+        } else if (obs.type === "cart") {
+            obs.x += obs.vx * dt;
+            if (obs.x >= obs.maxX) {
+                obs.x = obs.maxX;
+                obs.vx = -Math.abs(obs.vx);
+            } else if (obs.x <= obs.minX) {
+                obs.x = obs.minX;
+                obs.vx = Math.abs(obs.vx);
+            }
+        }
+    }
+}
+
+function collidesWithObstacle(cx, cy, soldierRadius = 10) {
+    for (const obs of movingObstacles) {
+        if (obs.type === "rock" || obs.type === "cart") {
+            if (Math.hypot(cx - obs.x, cy - obs.y) < soldierRadius + obs.radius) {
+                return true;
+            }
+        } else if (obs.type === "barrier") {
+            const dx = Math.cos(obs.angle) * obs.length;
+            const dy = Math.sin(obs.angle) * obs.length;
+            const x1 = obs.x - dx;
+            const y1 = obs.y - dy;
+            const x2 = obs.x + dx;
+            const y2 = obs.y + dy;
+
+            const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+            const t = Math.max(0, Math.min(1, ((cx - x1) * (x2 - x1) + (cy - y1) * (y2 - y1)) / l2));
+            const projX = x1 + t * (x2 - x1);
+            const projY = y1 + t * (y2 - y1);
+            if (Math.hypot(cx - projX, cy - projY) < soldierRadius + obs.radius) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function drawMovingObstacles() {
+    for (const obs of movingObstacles) {
+        if (obs.type === "rock") {
+            ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+            ctx.beginPath();
+            ctx.ellipse(obs.x, obs.y + 8, obs.radius, obs.radius * 0.55, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = "#64748b";
+            ctx.beginPath();
+            ctx.arc(obs.x, obs.y, obs.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#94a3b8";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        } else if (obs.type === "barrier") {
+            const dx = Math.cos(obs.angle) * obs.length;
+            const dy = Math.sin(obs.angle) * obs.length;
+            ctx.strokeStyle = "#b45309";
+            ctx.lineWidth = 8;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(obs.x - dx, obs.y - dy);
+            ctx.lineTo(obs.x + dx, obs.y + dy);
+            ctx.stroke();
+
+            ctx.fillStyle = "#475569";
+            ctx.beginPath();
+            ctx.arc(obs.x, obs.y, 7, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (obs.type === "cart") {
+            ctx.fillStyle = "#78350f";
+            ctx.fillRect(obs.x - 14, obs.y - 9, 28, 18);
+            ctx.fillStyle = "#d97706";
+            ctx.fillRect(obs.x - 10, obs.y - 6, 20, 12);
+            ctx.fillStyle = "#1e293b";
+            ctx.beginPath();
+            ctx.arc(obs.x - 9, obs.y + 10, 4, 0, Math.PI * 2);
+            ctx.arc(obs.x + 9, obs.y + 10, 4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+}
 
 const BASE_MAP_GRID = mapGrid.map((row) => [...row]);
 
@@ -177,6 +301,7 @@ function startLevel(level) {
     initZones();
     initSoldiers();
     initEnemySoldiers();
+    initMovingObstacles();
 }
 
 const ZONE_NAMES = [
@@ -1200,6 +1325,7 @@ function drawVictoryOverlay() {
 
 function update(dt) {
     gameState.time += dt;
+    updateMovingObstacles(dt);
     gameState.resourceTimer += dt;
 
     if (gameState.resourceTimer >= 3) {
@@ -1246,8 +1372,12 @@ function update(dt) {
                     }
                 }
             } else {
-                s.x += (dx / dist) * step;
-                s.y += (dy / dist) * step;
+                const nextX = s.x + (dx / dist) * step;
+                const nextY = s.y + (dy / dist) * step;
+                if (!collidesWithObstacle(nextX + TILE_SIZE / 2, nextY + TILE_SIZE / 2)) {
+                    s.x = nextX;
+                    s.y = nextY;
+                }
             }
         }
     }
@@ -1294,6 +1424,7 @@ function render() {
     // Interactive territory zones
     drawZones();
     drawBuildings();
+    drawMovingObstacles();
     drawEnemySoldiers();
     drawSoldiers();
     drawZoneInfoPanel();
@@ -1424,6 +1555,7 @@ function restartGame() {
     initZones();
     initSoldiers();
     initEnemySoldiers();
+    initMovingObstacles();
 }
 
 canvas.addEventListener("mousemove", (e) => {
@@ -1523,6 +1655,7 @@ initPlayerKingdom(2);
 initZones();
 initSoldiers();
 initEnemySoldiers();
+initMovingObstacles();
 
 requestAnimationFrame((timestamp) => {
     gameState.lastTime = timestamp;
