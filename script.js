@@ -32,6 +32,7 @@ const gameState = {
     hoveredZone: null,
     selectedZone: null,
     selectedSoldier: null,
+    selectedBuilding: null,
     restartHovered: false,
 };
 
@@ -66,6 +67,47 @@ const RECRUIT_UNITS = [
         h: 36,
     },
 ];
+
+const BUILD_TYPES = [
+    {
+        id: "farm",
+        label: "Farm",
+        cost: { gold: 25, wood: 15, food: 0, stone: 0 },
+        x: 240,
+        y: canvas.height - 96,
+        w: 150,
+        h: 36,
+    },
+    {
+        id: "barracks",
+        label: "Barracks",
+        cost: { gold: 40, wood: 30, food: 0, stone: 20 },
+        x: 400,
+        y: canvas.height - 96,
+        w: 150,
+        h: 36,
+    },
+    {
+        id: "watchtower",
+        label: "Watchtower",
+        cost: { gold: 30, wood: 20, food: 0, stone: 25 },
+        x: 240,
+        y: canvas.height - 52,
+        w: 150,
+        h: 36,
+    },
+    {
+        id: "house",
+        label: "House",
+        cost: { gold: 20, wood: 25, food: 0, stone: 0 },
+        x: 400,
+        y: canvas.height - 52,
+        w: 150,
+        h: 36,
+    },
+];
+
+const buildings = [];
 
 const ZONE_NAMES = [
     "Frostpeak Wilds", "Highland Pass", "Eastern Ridge", "Shadowed Frontier",
@@ -711,6 +753,100 @@ function recruitSoldier(unitDef) {
     return true;
 }
 
+function canBuildAt(col, row) {
+    if (!isPlayerTile(col, row)) return false;
+    const t = mapGrid[row][col];
+    if (t !== TERRAIN.GRASS && t !== TERRAIN.FOREST) return false;
+    if (buildings.some((b) => b.col === col && b.row === row)) return false;
+    if (soldiers.some((s) => s.col === col && s.row === row)) return false;
+    return true;
+}
+
+function placeBuilding(col, row, buildDef) {
+    if (!canAfford(buildDef.cost) || !canBuildAt(col, row)) return false;
+
+    gameState.gold -= buildDef.cost.gold || 0;
+    gameState.wood -= buildDef.cost.wood || 0;
+    gameState.food -= buildDef.cost.food || 0;
+    gameState.stone -= buildDef.cost.stone || 0;
+
+    buildings.push({ type: buildDef.id, col, row });
+    gameState.selectedBuilding = null;
+    return true;
+}
+
+function drawBuildings() {
+    for (const b of buildings) {
+        const x = b.col * TILE_SIZE;
+        const y = b.row * TILE_SIZE;
+
+        if (b.type === "farm") {
+            ctx.fillStyle = "#ca8a04";
+            ctx.fillRect(x + 4, y + 6, 32, 28);
+            ctx.fillStyle = "#eab308";
+            ctx.fillRect(x + 6, y + 8, 12, 24);
+            ctx.fillStyle = "#991b1b";
+            ctx.fillRect(x + 20, y + 12, 14, 16);
+        } else if (b.type === "barracks") {
+            ctx.fillStyle = "#64748b";
+            ctx.fillRect(x + 5, y + 10, 30, 22);
+            ctx.fillStyle = "#1d4ed8";
+            ctx.fillRect(x + 5, y + 8, 30, 6);
+            ctx.fillStyle = "#334155";
+            ctx.fillRect(x + 16, y + 20, 8, 12);
+        } else if (b.type === "watchtower") {
+            ctx.fillStyle = "#94a3b8";
+            ctx.fillRect(x + 12, y + 8, 16, 26);
+            ctx.fillStyle = "#475569";
+            ctx.fillRect(x + 10, y + 5, 20, 6);
+            ctx.fillStyle = "#facc15";
+            ctx.fillRect(x + 18, y + 14, 4, 5);
+        } else if (b.type === "house") {
+            ctx.fillStyle = "#e2d5b5";
+            ctx.fillRect(x + 9, y + 16, 22, 16);
+            ctx.fillStyle = "#b45309";
+            ctx.beginPath();
+            ctx.moveTo(x + 6, y + 17);
+            ctx.lineTo(x + 20, y + 6);
+            ctx.lineTo(x + 34, y + 17);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "#fef08a";
+            ctx.fillRect(x + 18, y + 21, 5, 5);
+        }
+    }
+}
+
+function drawBuildPanel() {
+    for (const b of BUILD_TYPES) {
+        const affordable = canAfford(b.cost);
+        const isSelected = gameState.selectedBuilding && gameState.selectedBuilding.id === b.id;
+
+        ctx.fillStyle = affordable ? "rgba(20, 83, 45, 0.9)" : "rgba(30, 41, 59, 0.78)";
+        ctx.strokeStyle = isSelected ? "#facc15" : affordable ? "#4ade80" : "#475569";
+        ctx.lineWidth = isSelected ? 2 : 1.5;
+        ctx.beginPath();
+        ctx.roundRect(b.x, b.y, b.w, b.h, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = affordable ? "#f8fafc" : "#64748b";
+        ctx.font = "600 13px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(`Build ${b.label}`, b.x + 10, b.y + 5);
+
+        const costParts = [];
+        if (b.cost.gold) costParts.push(`${b.cost.gold}G`);
+        if (b.cost.wood) costParts.push(`${b.cost.wood}W`);
+        if (b.cost.stone) costParts.push(`${b.cost.stone}S`);
+
+        ctx.fillStyle = affordable ? "#cbd5e1" : "#475569";
+        ctx.font = "500 11px system-ui, sans-serif";
+        ctx.fillText(costParts.join("  "), b.x + 10, b.y + 20);
+    }
+}
+
 function drawRecruitPanel() {
     for (const u of RECRUIT_UNITS) {
         const affordable = canAfford(u.cost);
@@ -829,9 +965,11 @@ function render() {
 
     // Interactive territory zones
     drawZones();
+    drawBuildings();
     drawSoldiers();
     drawZoneInfoPanel();
     drawRecruitPanel();
+    drawBuildPanel();
 
     // Subtle grid overlay
     ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
@@ -944,10 +1082,12 @@ function restartGame() {
     gameState.selectedZone = null;
     gameState.hoveredZone = null;
     gameState.selectedSoldier = null;
+    gameState.selectedBuilding = null;
 
     playerKingdom.territory.clear();
     initPlayerKingdom(2);
 
+    buildings.length = 0;
     zones.length = 0;
     initZones();
     initSoldiers();
@@ -984,7 +1124,25 @@ canvas.addEventListener("click", (e) => {
         }
     }
 
+    for (const b of BUILD_TYPES) {
+        if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
+            if (canAfford(b.cost)) {
+                gameState.selectedBuilding =
+                    gameState.selectedBuilding && gameState.selectedBuilding.id === b.id ? null : b;
+                gameState.selectedSoldier = null;
+            }
+            return;
+        }
+    }
+
     if (my > 44) {
+        if (gameState.selectedBuilding) {
+            const targetCol = Math.floor(mx / TILE_SIZE);
+            const targetRow = Math.floor(my / TILE_SIZE);
+            if (placeBuilding(targetCol, targetRow, gameState.selectedBuilding)) {
+                return;
+            }
+        }
         const clickedSoldier = getSoldierAtPixel(mx, my);
         if (clickedSoldier) {
             gameState.selectedSoldier = clickedSoldier;
