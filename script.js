@@ -63,6 +63,9 @@ function initSoldiers() {
             id: idx + 1,
             col: pos.col,
             row: pos.row,
+            x: pos.col * TILE_SIZE,
+            y: pos.row * TILE_SIZE,
+            path: [],
             moveRange: 3,
             name: pos.name,
         });
@@ -486,12 +489,56 @@ function drawZoneInfoPanel() {
     );
 }
 
+function isTileWalkable(col, row, movingSoldier) {
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return false;
+    const t = mapGrid[row][col];
+    if (t === TERRAIN.MOUNTAIN || t === TERRAIN.RIVER || t === TERRAIN.UNEXPLORED) {
+        return false;
+    }
+    return !soldiers.some(
+        (s) => s.id !== movingSoldier.id && s.col === col && s.row === row
+    );
+}
+
+function findPath(startCol, startRow, targetCol, targetRow, movingSoldier) {
+    if (!isTileWalkable(targetCol, targetRow, movingSoldier)) return null;
+    if (startCol === targetCol && startRow === targetRow) return null;
+
+    const queue = [{ col: startCol, row: startRow, path: [] }];
+    const visited = new Set([`${startCol},${startRow}`]);
+    const dirs = [
+        [0, -1],
+        [0, 1],
+        [-1, 0],
+        [1, 0],
+    ];
+
+    while (queue.length > 0) {
+        const curr = queue.shift();
+        if (curr.path.length >= movingSoldier.moveRange) continue;
+
+        for (const [dc, dr] of dirs) {
+            const nc = curr.col + dc;
+            const nr = curr.row + dr;
+            const key = `${nc},${nr}`;
+            if (visited.has(key)) continue;
+            if (!isTileWalkable(nc, nr, movingSoldier)) continue;
+
+            const nextPath = [...curr.path, { col: nc, row: nr }];
+            if (nc === targetCol && nr === targetRow) {
+                return nextPath;
+            }
+            visited.add(key);
+            queue.push({ col: nc, row: nr, path: nextPath });
+        }
+    }
+    return null;
+}
+
 function drawMovementRange(soldier) {
     for (let r = soldier.row - soldier.moveRange; r <= soldier.row + soldier.moveRange; r++) {
         for (let c = soldier.col - soldier.moveRange; c <= soldier.col + soldier.moveRange; c++) {
-            if (r < 0 || r >= ROWS || c < 0 || c >= COLS) continue;
-            const dist = Math.abs(c - soldier.col) + Math.abs(r - soldier.row);
-            if (dist === 0 || dist > soldier.moveRange) continue;
+            if (!findPath(soldier.col, soldier.row, c, r, soldier)) continue;
 
             const x = c * TILE_SIZE;
             const y = r * TILE_SIZE;
@@ -505,244 +552,268 @@ function drawMovementRange(soldier) {
 }
 
 function drawSoldiers() {
-    if (gameState.selectedSoldier) {
-        drawMovementRange(gameState.selectedSoldier);
-    }
-
-    for (const s of soldiers) {
-        const cx = s.col * TILE_SIZE + TILE_SIZE / 2;
-        const cy = s.row * TILE_SIZE + TILE_SIZE / 2;
-        const isSelected = gameState.selectedSoldier && gameState.selectedSoldier.id === s.id;
-
-        // Glowing selection circle
-        if (isSelected) {
-            const pulse = 1 + Math.sin(gameState.time * 5) * 0.12;
-            ctx.save();
-            ctx.shadowColor = "#38bdf8";
-            ctx.shadowBlur = 14;
-            ctx.strokeStyle = "#7dd3fc";
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.arc(cx, cy, 17 * pulse, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.restore();
+        if (gameState.selectedSoldier && gameState.selectedSoldier.path.length === 0) {
+            drawMovementRange(gameState.selectedSoldier);
         }
 
-        // Unit shadow
-        ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-        ctx.beginPath();
-        ctx.ellipse(cx, cy + 10, 10, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        for (const s of soldiers) {
+            const cx = s.x + TILE_SIZE / 2;
+            const cy = s.y + TILE_SIZE / 2;
+            const isSelected = gameState.selectedSoldier && gameState.selectedSoldier.id === s.id;
 
-        // Soldier body (royal blue tunic)
-        ctx.fillStyle = "#2563eb";
-        ctx.beginPath();
-        ctx.arc(cx, cy + 2, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#93c5fd";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+            // Glowing selection circle
+            if (isSelected) {
+                const pulse = 1 + Math.sin(gameState.time * 5) * 0.12;
+                ctx.save();
+                ctx.shadowColor = "#38bdf8";
+                ctx.shadowBlur = 14;
+                ctx.strokeStyle = "#7dd3fc";
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(cx, cy, 17 * pulse, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
 
-        // Helmet
-        ctx.fillStyle = "#e2e8f0";
-        ctx.beginPath();
-        ctx.arc(cx, cy - 5, 6, 0, Math.PI * 2);
-        ctx.fill();
+            // Unit shadow
+            ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + 10, 10, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
 
-        // Spear / sword accent
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx + 8, cy + 8);
-        ctx.lineTo(cx + 12, cy - 10);
-        ctx.stroke();
+            // Soldier body (royal blue tunic)
+            ctx.fillStyle = "#2563eb";
+            ctx.beginPath();
+            ctx.arc(cx, cy + 2, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#93c5fd";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Helmet
+            ctx.fillStyle = "#e2e8f0";
+            ctx.beginPath();
+            ctx.arc(cx, cy - 5, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Spear / sword accent
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(cx + 8, cy + 8);
+            ctx.lineTo(cx + 12, cy - 10);
+            ctx.stroke();
+        }
     }
-}
 
-function update(dt) {
-    gameState.time += dt;
-}
+    function update(dt) {
+        gameState.time += dt;
 
-function render() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const moveSpeed = 180; // pixels per second
+        for (const s of soldiers) {
+            if (s.path.length > 0) {
+                const target = s.path[0];
+                const tx = target.col * TILE_SIZE;
+                const ty = target.row * TILE_SIZE;
+                const dx = tx - s.x;
+                const dy = ty - s.y;
+                const dist = Math.hypot(dx, dy);
+                const step = moveSpeed * dt;
 
-    for (let row = 0; row < ROWS; row++) {
-        for (let col = 0; col < COLS; col++) {
-            const tile = mapGrid[row][col];
-            const x = col * TILE_SIZE;
-            const y = row * TILE_SIZE;
-
-            switch (tile) {
-                case TERRAIN.GRASS:
-                    drawGrass(x, y, col, row);
-                    break;
-                case TERRAIN.FOREST:
-                    drawForest(x, y, col, row);
-                    break;
-                case TERRAIN.RIVER:
-                    drawRiver(x, y, col, row);
-                    break;
-                case TERRAIN.MOUNTAIN:
-                    drawMountain(x, y, col, row);
-                    break;
-                case TERRAIN.CASTLE:
-                    drawCastle(x, y, col, row);
-                    break;
-                case TERRAIN.VILLAGE:
-                    drawVillage(x, y, col, row);
-                    break;
-                case TERRAIN.UNEXPLORED:
-                    drawUnexplored(x, y, col, row);
-                    break;
+                if (dist <= step) {
+                    s.x = tx;
+                    s.y = ty;
+                    s.col = target.col;
+                    s.row = target.row;
+                    s.path.shift();
+                } else {
+                    s.x += (dx / dist) * step;
+                    s.y += (dy / dist) * step;
+                }
             }
         }
     }
 
-    // Kingdom territory & boundary
-    drawKingdomBoundary();
+    function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Interactive territory zones
-    drawZones();
-    drawSoldiers();
-    drawZoneInfoPanel();
+        for (let row = 0; row < ROWS; row++) {
+            for (let col = 0; col < COLS; col++) {
+                const tile = mapGrid[row][col];
+                const x = col * TILE_SIZE;
+                const y = row * TILE_SIZE;
 
-    // Subtle grid overlay
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= canvas.width; x += TILE_SIZE) {
+                switch (tile) {
+                    case TERRAIN.GRASS:
+                        drawGrass(x, y, col, row);
+                        break;
+                    case TERRAIN.FOREST:
+                        drawForest(x, y, col, row);
+                        break;
+                    case TERRAIN.RIVER:
+                        drawRiver(x, y, col, row);
+                        break;
+                    case TERRAIN.MOUNTAIN:
+                        drawMountain(x, y, col, row);
+                        break;
+                    case TERRAIN.CASTLE:
+                        drawCastle(x, y, col, row);
+                        break;
+                    case TERRAIN.VILLAGE:
+                        drawVillage(x, y, col, row);
+                        break;
+                    case TERRAIN.UNEXPLORED:
+                        drawUnexplored(x, y, col, row);
+                        break;
+                }
+            }
+        }
+
+        // Kingdom territory & boundary
+        drawKingdomBoundary();
+
+        // Interactive territory zones
+        drawZones();
+        drawSoldiers();
+        drawZoneInfoPanel();
+
+        // Subtle grid overlay
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= canvas.width; x += TILE_SIZE) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, canvas.height);
+            ctx.stroke();
+        }
+        for (let y = 0; y <= canvas.height; y += TILE_SIZE) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(canvas.width, y);
+            ctx.stroke();
+        }
+
+        // Top HUD bar
+        ctx.fillStyle = "rgba(15, 20, 28, 0.88)";
+        ctx.fillRect(0, 0, canvas.width, 44);
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, canvas.height);
+        ctx.moveTo(0, 44);
+        ctx.lineTo(canvas.width, 44);
         ctx.stroke();
-    }
-    for (let y = 0; y <= canvas.height; y += TILE_SIZE) {
+
+        const capturedCount = zones.filter((z) => z.owner === "Player").length;
+
+        ctx.font = "600 14px system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+
+        // Resources & stats
+        ctx.fillStyle = "#facc15";
+        ctx.fillText(`Gold: ${gameState.gold}`, 18, 22);
+
+        ctx.fillStyle = "#a3e635";
+        ctx.fillText(`Wood: ${gameState.wood}`, 120, 22);
+
+        ctx.fillStyle = "#fb923c";
+        ctx.fillText(`Food: ${gameState.food}`, 224, 22);
+
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(`Stone: ${gameState.stone}`, 324, 22);
+
+        ctx.fillStyle = "#60a5fa";
+        ctx.fillText(`Territories: ${capturedCount}/${zones.length}`, 434, 22);
+
+        ctx.fillStyle = "#f472b6";
+        ctx.fillText(`Units: ${gameState.units}`, 590, 22);
+
+        // Clear Level Indicator badge
+        const lvlX = canvas.width - 230;
+        ctx.fillStyle = "rgba(59, 130, 246, 0.22)";
+        ctx.strokeStyle = "#60a5fa";
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(canvas.width, y);
+        ctx.roundRect(lvlX, 8, 96, 28, 6);
+        ctx.fill();
         ctx.stroke();
+
+        ctx.fillStyle = "#eff6ff";
+        ctx.font = "700 13px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`LEVEL ${gameState.level}`, lvlX + 48, 22);
+
+        // Restart Button
+        ctx.fillStyle = gameState.restartHovered ? "#dc2626" : "#b91c1c";
+        ctx.strokeStyle = "#fca5a5";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(RESTART_BTN.x, RESTART_BTN.y, RESTART_BTN.w, RESTART_BTN.h, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "600 13px system-ui, sans-serif";
+        ctx.fillText("Restart", RESTART_BTN.x + RESTART_BTN.w / 2, RESTART_BTN.y + RESTART_BTN.h / 2);
+        ctx.textAlign = "left";
     }
 
-    // Top HUD bar
-    ctx.fillStyle = "rgba(15, 20, 28, 0.88)";
-    ctx.fillRect(0, 0, canvas.width, 44);
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, 44);
-    ctx.lineTo(canvas.width, 44);
-    ctx.stroke();
+    function gameLoop(timestamp) {
+        const dt = (timestamp - gameState.lastTime) / 1000;
+        gameState.lastTime = timestamp;
 
-    const capturedCount = zones.filter((z) => z.owner === "Player").length;
+        update(dt);
+        render();
 
-    ctx.font = "600 14px system-ui, sans-serif";
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "left";
+        requestAnimationFrame(gameLoop);
+    }
 
-    // Resources & stats
-    ctx.fillStyle = "#facc15";
-    ctx.fillText(`Gold: ${gameState.gold}`, 18, 22);
+    function isInsideRestartBtn(mx, my) {
+        return (
+            mx >= RESTART_BTN.x &&
+            mx <= RESTART_BTN.x + RESTART_BTN.w &&
+            my >= RESTART_BTN.y &&
+            my <= RESTART_BTN.y + RESTART_BTN.h
+        );
+    }
 
-    ctx.fillStyle = "#a3e635";
-    ctx.fillText(`Wood: ${gameState.wood}`, 120, 22);
+    function restartGame() {
+        gameState.gold = 100;
+        gameState.wood = 50;
+        gameState.food = 80;
+        gameState.stone = 30;
+        gameState.units = 5;
+        gameState.level = 1;
+        gameState.selectedZone = null;
+        gameState.hoveredZone = null;
+        gameState.selectedSoldier = null;
 
-    ctx.fillStyle = "#fb923c";
-    ctx.fillText(`Food: ${gameState.food}`, 224, 22);
+        playerKingdom.territory.clear();
+        initPlayerKingdom(2);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillText(`Stone: ${gameState.stone}`, 324, 22);
+        zones.length = 0;
+        initZones();
+        initSoldiers();
+    }
 
-    ctx.fillStyle = "#60a5fa";
-    ctx.fillText(`Territories: ${capturedCount}/${zones.length}`, 434, 22);
+    canvas.addEventListener("mousemove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const mx = (e.clientX - rect.left) * scaleX;
+        const my = (e.clientY - rect.top) * scaleY;
 
-    ctx.fillStyle = "#f472b6";
-    ctx.fillText(`Units: ${gameState.units}`, 590, 22);
+        gameState.restartHovered = isInsideRestartBtn(mx, my);
+        canvas.style.cursor = gameState.restartHovered ? "pointer" : "default";
+        gameState.hoveredZone = my > 44 ? getZoneAtPixel(mx, my) : null;
+    });
 
-    // Clear Level Indicator badge
-    const lvlX = canvas.width - 230;
-    ctx.fillStyle = "rgba(59, 130, 246, 0.22)";
-    ctx.strokeStyle = "#60a5fa";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(lvlX, 8, 96, 28, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#eff6ff";
-    ctx.font = "700 13px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(`LEVEL ${gameState.level}`, lvlX + 48, 22);
-
-    // Restart Button
-    ctx.fillStyle = gameState.restartHovered ? "#dc2626" : "#b91c1c";
-    ctx.strokeStyle = "#fca5a5";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(RESTART_BTN.x, RESTART_BTN.y, RESTART_BTN.w, RESTART_BTN.h, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "600 13px system-ui, sans-serif";
-    ctx.fillText("Restart", RESTART_BTN.x + RESTART_BTN.w / 2, RESTART_BTN.y + RESTART_BTN.h / 2);
-    ctx.textAlign = "left";
-}
-
-function gameLoop(timestamp) {
-    const dt = (timestamp - gameState.lastTime) / 1000;
-    gameState.lastTime = timestamp;
-
-    update(dt);
-    render();
-
-    requestAnimationFrame(gameLoop);
-}
-
-function isInsideRestartBtn(mx, my) {
-    return (
-        mx >= RESTART_BTN.x &&
-        mx <= RESTART_BTN.x + RESTART_BTN.w &&
-        my >= RESTART_BTN.y &&
-        my <= RESTART_BTN.y + RESTART_BTN.h
-    );
-}
-
-function restartGame() {
-    gameState.gold = 100;
-    gameState.wood = 50;
-    gameState.food = 80;
-    gameState.stone = 30;
-    gameState.units = 5;
-    gameState.level = 1;
-    gameState.selectedZone = null;
-    gameState.hoveredZone = null;
-    gameState.selectedSoldier = null;
-
-    playerKingdom.territory.clear();
-    initPlayerKingdom(2);
-
-    zones.length = 0;
-    initZones();
-    initSoldiers();
-}
-
-canvas.addEventListener("mousemove", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const mx = (e.clientX - rect.left) * scaleX;
-    const my = (e.clientY - rect.top) * scaleY;
-
-    gameState.restartHovered = isInsideRestartBtn(mx, my);
-    canvas.style.cursor = gameState.restartHovered ? "pointer" : "default";
-    gameState.hoveredZone = my > 44 ? getZoneAtPixel(mx, my) : null;
-});
-
-canvas.addEventListener("click", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const mx = (e.clientX - rect.left) * scaleX;
-    const my = (e.clientY - rect.top) * scaleY;
+    canvas.addEventListener("click", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const mx = (e.clientX - rect.left) * scaleX;
+        const my = (e.clientY - rect.top) * scaleY;
 
         if (isInsideRestartBtn(mx, my)) {
             restartGame();
@@ -755,6 +826,23 @@ canvas.addEventListener("click", (e) => {
                 gameState.selectedSoldier = clickedSoldier;
                 return;
             }
+
+            if (gameState.selectedSoldier) {
+                const targetCol = Math.floor(mx / TILE_SIZE);
+                const targetRow = Math.floor(my / TILE_SIZE);
+                const path = findPath(
+                    gameState.selectedSoldier.col,
+                    gameState.selectedSoldier.row,
+                    targetCol,
+                    targetRow,
+                    gameState.selectedSoldier
+                );
+                if (path) {
+                    gameState.selectedSoldier.path = path;
+                    return;
+                }
+            }
+
             gameState.selectedSoldier = null;
 
             const clicked = getZoneAtPixel(mx, my);
@@ -764,11 +852,11 @@ canvas.addEventListener("click", (e) => {
         }
     });
 
-initPlayerKingdom(2);
-initZones();
-initSoldiers();
+    initPlayerKingdom(2);
+    initZones();
+    initSoldiers();
 
-requestAnimationFrame((timestamp) => {
-    gameState.lastTime = timestamp;
-    gameLoop(timestamp);
-});
+    requestAnimationFrame((timestamp) => {
+        gameState.lastTime = timestamp;
+        gameLoop(timestamp);
+    });
