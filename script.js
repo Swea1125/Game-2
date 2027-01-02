@@ -121,6 +121,124 @@ const BUILD_TYPES = [
 
 const buildings = [];
 const movingObstacles = [];
+const effects = [];
+
+let audioCtx = null;
+let bgMusicStarted = false;
+
+function initAudio() {
+    if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) {
+            audioCtx = new AudioContext();
+        }
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+    }
+    if (audioCtx && !bgMusicStarted) {
+        bgMusicStarted = true;
+        startBgMusic();
+    }
+}
+
+function playSfx(type) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+
+    const playTone = (freq, duration, wave = "sine", vol = 0.08, delay = 0) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(freq, now + delay);
+        gain.gain.setValueAtTime(vol, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + duration);
+    };
+
+    if (type === "click") {
+        playTone(520, 0.08, "triangle", 0.07);
+    } else if (type === "resource") {
+        playTone(880, 0.12, "sine", 0.04);
+        playTone(1174, 0.15, "sine", 0.03, 0.06);
+    } else if (type === "capture") {
+        playTone(440, 0.18, "triangle", 0.08, 0);
+        playTone(554, 0.18, "triangle", 0.08, 0.09);
+        playTone(659, 0.28, "triangle", 0.09, 0.18);
+    } else if (type === "victory") {
+        [523, 659, 784, 1046].forEach((f, i) => playTone(f, 0.35, "triangle", 0.09, i * 0.1));
+    } else if (type === "defeat") {
+        [330, 293, 247, 196].forEach((f, i) => playTone(f, 0.35, "sawtooth", 0.05, i * 0.14));
+    }
+}
+
+function startBgMusic() {
+    if (!audioCtx) return;
+    const notes = [261.6, 293.7, 329.6, 392.0, 440.0, 392.0, 329.6, 293.7];
+    let step = 0;
+    setInterval(() => {
+        if (!audioCtx || audioCtx.state !== "running") return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(notes[step % notes.length], now);
+        gain.gain.setValueAtTime(0.018, now);
+        gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.7);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.75);
+        step++;
+    }, 750);
+}
+
+function spawnFloatingText(x, y, text, color = "#facc15") {
+    effects.push({ type: "text", x, y, text, color, life: 1.2, maxLife: 1.2 });
+}
+
+function spawnCaptureRing(x, y, color = "#60a5fa") {
+    effects.push({ type: "ring", x, y, color, radius: 12, life: 0.9, maxLife: 0.9 });
+}
+
+function updateEffects(dt) {
+    for (let i = effects.length - 1; i >= 0; i--) {
+        const ef = effects[i];
+        ef.life -= dt;
+        if (ef.type === "text") {
+            ef.y -= 24 * dt;
+        } else if (ef.type === "ring") {
+            ef.radius += 110 * dt;
+        }
+        if (ef.life <= 0) {
+            effects.splice(i, 1);
+        }
+    }
+}
+
+function drawEffects() {
+    for (const ef of effects) {
+        const alpha = Math.max(0, ef.life / ef.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        if (ef.type === "text") {
+            ctx.font = "700 13px system-ui, sans-serif";
+            ctx.fillStyle = ef.color;
+            ctx.textAlign = "center";
+            ctx.fillText(ef.text, ef.x, ef.y);
+        } else if (ef.type === "ring") {
+            ctx.strokeStyle = ef.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(ef.x, ef.y, ef.radius, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+}
 
 function initMovingObstacles() {
     movingObstacles.length = 0;
