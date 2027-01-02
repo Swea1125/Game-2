@@ -27,6 +27,8 @@ const gameState = {
     units: 5,
     level: 1,
     won: false,
+    gameOver: false,
+    timeRemaining: 0,
     resourceTimer: 0,
     enemyAiTimer: 0,
     enemyResources: { gold: 80, wood: 40, food: 60, stone: 20 },
@@ -278,6 +280,8 @@ function buildLevelMap(level) {
 function startLevel(level) {
     gameState.level = level;
     gameState.won = false;
+    gameState.gameOver = false;
+    gameState.timeRemaining = level === 2 ? 120 : 0;
     gameState.gold = 100;
     gameState.wood = 50;
     gameState.food = 80;
@@ -1323,8 +1327,48 @@ function drawVictoryOverlay() {
     ctx.textAlign = "left";
 }
 
+function drawGameOverOverlay() {
+    if (!gameState.gameOver) return;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(0, 44, canvas.width, canvas.height - 44);
+
+    const bw = 420;
+    const bh = 140;
+    const bx = (canvas.width - bw) / 2;
+    const by = (canvas.height - bh) / 2;
+
+    ctx.fillStyle = "rgba(127, 29, 29, 0.95)";
+    ctx.strokeStyle = "#f87171";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fecaca";
+    ctx.font = "700 24px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Time's Up — Game Over!", canvas.width / 2, by + 48);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "500 14px system-ui, sans-serif";
+    ctx.fillText("Click Restart to try again.", canvas.width / 2, by + 94);
+    ctx.textAlign = "left";
+}
+
 function update(dt) {
+    if (gameState.won || gameState.gameOver) return;
+
     gameState.time += dt;
+    if (gameState.level === 2) {
+        gameState.timeRemaining = Math.max(0, gameState.timeRemaining - dt);
+        if (gameState.timeRemaining <= 0) {
+            gameState.gameOver = true;
+            return;
+        }
+    }
     updateMovingObstacles(dt);
     gameState.resourceTimer += dt;
 
@@ -1432,6 +1476,7 @@ function render() {
     drawBuildPanel();
     drawInstructionsPanel();
     drawVictoryOverlay();
+    drawGameOverOverlay();
 
     // Subtle grid overlay
     ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
@@ -1498,6 +1543,27 @@ function render() {
     ctx.font = "700 13px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(`LEVEL ${gameState.level}`, lvlX + 48, 22);
+
+    // Level 2 Countdown Timer
+    if (gameState.level === 2) {
+        const secs = Math.ceil(gameState.timeRemaining);
+        const mins = Math.floor(secs / 60);
+        const remSecs = String(secs % 60).padStart(2, "0");
+        const urgent = secs <= 20;
+
+        const timerX = lvlX - 114;
+        ctx.fillStyle = urgent ? "rgba(185, 28, 28, 0.35)" : "rgba(30, 41, 59, 0.9)";
+        ctx.strokeStyle = urgent ? "#f87171" : "#94a3b8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(timerX, 8, 102, 28, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = urgent ? "#fecaca" : "#facc15";
+        ctx.font = "700 13px system-ui, sans-serif";
+        ctx.fillText(`TIME ${mins}:${remSecs}`, timerX + 51, 22);
+    }
 
     // Restart Button
     ctx.fillStyle = gameState.restartHovered ? "#dc2626" : "#b91c1c";
