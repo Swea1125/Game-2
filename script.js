@@ -46,6 +46,13 @@ const RESTART_BTN = {
     h: 28,
 };
 
+const NEXT_LEVEL_BTN = {
+    x: canvas.width / 2 - 90,
+    y: canvas.height / 2 + 42,
+    w: 180,
+    h: 34,
+};
+
 const RECRUIT_UNITS = [
     {
         id: "spearman",
@@ -111,6 +118,66 @@ const BUILD_TYPES = [
 ];
 
 const buildings = [];
+
+const BASE_MAP_GRID = mapGrid.map((row) => [...row]);
+
+function buildLevelMap(level) {
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            mapGrid[r][c] = BASE_MAP_GRID[r][c];
+        }
+    }
+
+    if (level === 2) {
+        // Smaller playable area: lock outer 3-tile border as unexplored
+        for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                if (r < 3 || r >= ROWS - 3 || c < 4 || c >= COLS - 4) {
+                    mapGrid[r][c] = TERRAIN.UNEXPLORED;
+                }
+            }
+        }
+        // Difficult terrain: mountain ridges & river choke points
+        mapGrid[5][14] = TERRAIN.MOUNTAIN;
+        mapGrid[6][14] = TERRAIN.MOUNTAIN;
+        mapGrid[7][15] = TERRAIN.MOUNTAIN;
+        mapGrid[10][15] = TERRAIN.RIVER;
+        mapGrid[11][15] = TERRAIN.RIVER;
+        // Additional contested resource zones
+        mapGrid[5][17] = TERRAIN.VILLAGE;
+        mapGrid[12][17] = TERRAIN.VILLAGE;
+        mapGrid[8][19] = TERRAIN.FOREST;
+        mapGrid[9][19] = TERRAIN.FOREST;
+    }
+}
+
+function startLevel(level) {
+    gameState.level = level;
+    gameState.won = false;
+    gameState.gold = 100;
+    gameState.wood = 50;
+    gameState.food = 80;
+    gameState.stone = 30;
+    gameState.units = 5;
+    gameState.resourceTimer = 0;
+    gameState.enemyAiTimer = 0;
+    gameState.enemyResources = { gold: 80, wood: 40, food: 60, stone: 20 };
+    gameState.selectedZone = null;
+    gameState.hoveredZone = null;
+    gameState.selectedSoldier = null;
+    gameState.selectedBuilding = null;
+
+    buildLevelMap(level);
+
+    playerKingdom.territory.clear();
+    initPlayerKingdom(2);
+
+    buildings.length = 0;
+    zones.length = 0;
+    initZones();
+    initSoldiers();
+    initEnemySoldiers();
+}
 
 const ZONE_NAMES = [
     "Frostpeak Wilds", "Highland Pass", "Eastern Ridge", "Shadowed Frontier",
@@ -1111,9 +1178,23 @@ function drawVictoryOverlay() {
         by + 106
     );
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "500 13px system-ui, sans-serif";
-    ctx.fillText("Click Restart to play again.", canvas.width / 2, by + 144);
+    if (gameState.level === 1) {
+        ctx.fillStyle = "#16a34a";
+        ctx.strokeStyle = "#86efac";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(NEXT_LEVEL_BTN.x, NEXT_LEVEL_BTN.y, NEXT_LEVEL_BTN.w, NEXT_LEVEL_BTN.h, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "600 13px system-ui, sans-serif";
+        ctx.fillText("Next Level (Level 2)", canvas.width / 2, NEXT_LEVEL_BTN.y + NEXT_LEVEL_BTN.h / 2);
+    } else {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "500 13px system-ui, sans-serif";
+        ctx.fillText("Click Restart to play again.", canvas.width / 2, by + 144);
+    }
     ctx.textAlign = "left";
 }
 
@@ -1365,7 +1446,19 @@ canvas.addEventListener("click", (e) => {
     const my = (e.clientY - rect.top) * scaleY;
 
     if (isInsideRestartBtn(mx, my)) {
-        restartGame();
+        startLevel(1);
+        return;
+    }
+
+    if (
+        gameState.won &&
+        gameState.level === 1 &&
+        mx >= NEXT_LEVEL_BTN.x &&
+        mx <= NEXT_LEVEL_BTN.x + NEXT_LEVEL_BTN.w &&
+        my >= NEXT_LEVEL_BTN.y &&
+        my <= NEXT_LEVEL_BTN.y + NEXT_LEVEL_BTN.h
+    ) {
+        startLevel(2);
         return;
     }
 
