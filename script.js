@@ -914,825 +914,847 @@ function updateEnemyAI(dt) {
     gameState.enemyAiTimer -= 2.5;
 
     const neutralZones = zones.filter((z) => z.owner === "Neutral");
-    if (neutralZones.length === 0) return;
+    const enemyZones = zones.filter((z) => z.owner === "Enemy");
 
-    for (const e of enemySoldiers) {
-        if (e.path.length > 0) continue;
+        // Identify threatened enemy zones (player soldier inside or adjacent)
+        const threatenedZone = enemyZones.find((ez) => {
+            const zc = ez.zx * ZONE_COLS + Math.floor(ZONE_COLS / 2);
+            const zr = ez.zy * ZONE_ROWS + Math.floor(ZONE_ROWS / 2);
+            return soldiers.some((ps) => Math.abs(ps.col - zc) + Math.abs(ps.row - zr) <= 5);
+        });
 
-        // Pick nearest neutral zone
-        let bestZone = neutralZones[0];
-        let bestDist = Infinity;
-        for (const z of neutralZones) {
-            const zc = z.zx * ZONE_COLS + Math.floor(ZONE_COLS / 2);
-            const zr = z.zy * ZONE_ROWS + Math.floor(ZONE_ROWS / 2);
-            const d = Math.abs(zc - e.col) + Math.abs(zr - e.row);
-            if (d < bestDist) {
-                bestDist = d;
-                bestZone = z;
-            }
-        }
+        for (let i = 0; i < enemySoldiers.length; i++) {
+            const e = enemySoldiers[i];
+            if (e.path.length > 0) continue;
 
-        const targetCol = bestZone.zx * ZONE_COLS + Math.floor(ZONE_COLS / 2);
-        const targetRow = bestZone.zy * ZONE_ROWS + Math.floor(ZONE_ROWS / 2);
+                    let targetZone = null;
 
-        // Find best reachable tile within moveRange that gets closer to targetZone
-        let bestPath = null;
-        let bestScore = Math.abs(targetCol - e.col) + Math.abs(targetRow - e.row);
+                    // First soldier defends a threatened enemy territory if needed
+                    if (i === 0 && threatenedZone) {
+                        targetZone = threatenedZone;
+                    } else if (neutralZones.length > 0) {
+                        // Pick highest-value neutral zone weighted by resource yield vs. distance
+                        let bestValue = -Infinity;
+                        for (const z of neutralZones) {
+                            const zc = z.zx * ZONE_COLS + Math.floor(ZONE_COLS / 2);
+                            const zr = z.zy * ZONE_ROWS + Math.floor(ZONE_ROWS / 2);
+                            const dist = Math.max(1, Math.abs(zc - e.col) + Math.abs(zr - e.row));
+                            const resourceScore =
+                                z.resources.gold * 1.5 +
+                                z.resources.wood +
+                                z.resources.food +
+                                z.resources.stone * 1.2;
+                            const value = resourceScore / dist;
+                            if (value > bestValue) {
+                                bestValue = value;
+                                targetZone = z;
+                            }
+                        }
+                    }
 
-        for (let r = e.row - e.moveRange; r <= e.row + e.moveRange; r++) {
-            for (let c = e.col - e.moveRange; c <= e.col + e.moveRange; c++) {
-                const p = findPath(e.col, e.row, c, r, e);
-                if (!p) continue;
-                const score = Math.abs(targetCol - c) + Math.abs(targetRow - r);
-                if (score < bestScore) {
-                    bestScore = score;
-                    bestPath = p;
+                    if (!targetZone) continue;
+
+                    const targetCol = targetZone.zx * ZONE_COLS + Math.floor(ZONE_COLS / 2);
+                    const targetRow = targetZone.zy * ZONE_ROWS + Math.floor(ZONE_ROWS / 2);
+
+                    // Find best reachable tile within moveRange that gets closer to targetZone
+                    let bestPath = null;
+                    let bestScore = Math.abs(targetCol - e.col) + Math.abs(targetRow - e.row);
+
+                    for (let r = e.row - e.moveRange; r <= e.row + e.moveRange; r++) {
+                        for (let c = e.col - e.moveRange; c <= e.col + e.moveRange; c++) {
+                            const p = findPath(e.col, e.row, c, r, e);
+                            if (!p) continue;
+                            const score = Math.abs(targetCol - c) + Math.abs(targetRow - r);
+                            if (score < bestScore) {
+                                bestScore = score;
+                                bestPath = p;
+                            }
+                        }
+                    }
+
+                    if (bestPath) {
+                        e.path = bestPath;
+                    }
+                }
+
+                // Enemy competes by recruiting new soldiers with collected resources
+                if (
+                    enemySoldiers.length < 6 &&
+                    gameState.enemyResources.gold >= 30 &&
+                    gameState.enemyResources.wood >= 20 &&
+                    gameState.enemyResources.food >= 20
+                ) {
+                    const cx = 20;
+                    const cy = 6;
+                    for (let r = cy - 2; r <= cy + 2; r++) {
+                        let spawned = false;
+                        for (let c = cx - 2; c <= cx + 2; c++) {
+                            if (isTileWalkable(c, r, { id: -1 })) {
+                                gameState.enemyResources.gold -= 30;
+                                gameState.enemyResources.wood -= 20;
+                                gameState.enemyResources.food -= 20;
+                                enemySoldiers.push({
+                                    id: 100 + enemySoldiers.length + 1,
+                                    col: c,
+                                    row: r,
+                                    x: c * TILE_SIZE,
+                                    y: r * TILE_SIZE,
+                                    path: [],
+                                    moveRange: 3,
+                                });
+                                spawned = true;
+                                break;
+                            }
+                        }
+                        if (spawned) break;
+                    }
                 }
             }
-        }
 
-        if (bestPath) {
-            e.path = bestPath;
-        }
-    }
+            function drawSoldiers() {
+                if (gameState.selectedSoldier && gameState.selectedSoldier.path.length === 0) {
+                    drawMovementRange(gameState.selectedSoldier);
+                }
 
-    // Enemy competes by recruiting new soldiers with collected resources
-    if (
-        enemySoldiers.length < 6 &&
-        gameState.enemyResources.gold >= 30 &&
-        gameState.enemyResources.wood >= 20 &&
-        gameState.enemyResources.food >= 20
-    ) {
-        const cx = 20;
-        const cy = 6;
-        for (let r = cy - 2; r <= cy + 2; r++) {
-            let spawned = false;
-            for (let c = cx - 2; c <= cx + 2; c++) {
-                if (isTileWalkable(c, r, { id: -1 })) {
-                    gameState.enemyResources.gold -= 30;
-                    gameState.enemyResources.wood -= 20;
-                    gameState.enemyResources.food -= 20;
-                    enemySoldiers.push({
-                        id: 100 + enemySoldiers.length + 1,
-                        col: c,
-                        row: r,
-                        x: c * TILE_SIZE,
-                        y: r * TILE_SIZE,
-                        path: [],
-                        moveRange: 3,
-                    });
-                    spawned = true;
-                    break;
+                for (const s of soldiers) {
+                    const cx = s.x + TILE_SIZE / 2;
+                    const cy = s.y + TILE_SIZE / 2;
+                    const isSelected = gameState.selectedSoldier && gameState.selectedSoldier.id === s.id;
+
+                    // Glowing selection circle
+                    if (isSelected) {
+                        const pulse = 1 + Math.sin(gameState.time * 5) * 0.12;
+                        ctx.save();
+                        ctx.shadowColor = "#38bdf8";
+                        ctx.shadowBlur = 14;
+                        ctx.strokeStyle = "#7dd3fc";
+                        ctx.lineWidth = 2.5;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, 17 * pulse, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+
+                    // Unit shadow
+                    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+                    ctx.beginPath();
+                    ctx.ellipse(cx, cy + 10, 10, 5, 0, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Soldier body (royal blue tunic)
+                    ctx.fillStyle = "#2563eb";
+                    ctx.beginPath();
+                    ctx.arc(cx, cy + 2, 10, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = "#93c5fd";
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+
+                    // Helmet
+                    ctx.fillStyle = "#e2e8f0";
+                    ctx.beginPath();
+                    ctx.arc(cx, cy - 5, 6, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Spear / sword accent
+                    ctx.strokeStyle = "#cbd5e1";
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(cx + 8, cy + 8);
+                    ctx.lineTo(cx + 12, cy - 10);
+                    ctx.stroke();
                 }
             }
-            if (spawned) break;
-        }
-    }
-}
 
-function drawSoldiers() {
-    if (gameState.selectedSoldier && gameState.selectedSoldier.path.length === 0) {
-        drawMovementRange(gameState.selectedSoldier);
-    }
+            function captureZone(zone) {
+                if (!zone || zone.owner !== "Neutral") return;
+                zone.owner = "Player";
+                zone.captureStatus = "Owned";
 
-    for (const s of soldiers) {
-        const cx = s.x + TILE_SIZE / 2;
-        const cy = s.y + TILE_SIZE / 2;
-        const isSelected = gameState.selectedSoldier && gameState.selectedSoldier.id === s.id;
-
-        // Glowing selection circle
-        if (isSelected) {
-            const pulse = 1 + Math.sin(gameState.time * 5) * 0.12;
-            ctx.save();
-            ctx.shadowColor = "#38bdf8";
-            ctx.shadowBlur = 14;
-            ctx.strokeStyle = "#7dd3fc";
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.arc(cx, cy, 17 * pulse, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.restore();
-        }
-
-        // Unit shadow
-        ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-        ctx.beginPath();
-        ctx.ellipse(cx, cy + 10, 10, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Soldier body (royal blue tunic)
-        ctx.fillStyle = "#2563eb";
-        ctx.beginPath();
-        ctx.arc(cx, cy + 2, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#93c5fd";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Helmet
-        ctx.fillStyle = "#e2e8f0";
-        ctx.beginPath();
-        ctx.arc(cx, cy - 5, 6, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Spear / sword accent
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx + 8, cy + 8);
-        ctx.lineTo(cx + 12, cy - 10);
-        ctx.stroke();
-    }
-}
-
-function captureZone(zone) {
-    if (!zone || zone.owner !== "Neutral") return;
-    zone.owner = "Player";
-    zone.captureStatus = "Owned";
-
-    // Expand player's visible kingdom territory
-    for (let r = zone.zy * ZONE_ROWS; r < (zone.zy + 1) * ZONE_ROWS; r++) {
-        for (let c = zone.zx * ZONE_COLS; c < (zone.zx + 1) * ZONE_COLS; c++) {
-            if (mapGrid[r][c] !== TERRAIN.UNEXPLORED) {
-                playerKingdom.territory.add(`${c},${r}`);
-            }
-        }
-    }
-
-    // Grant zone capture resource bonus
-    gameState.gold += zone.resources.gold;
-    gameState.wood += zone.resources.wood;
-    gameState.food += zone.resources.food;
-    gameState.stone += zone.resources.stone;
-
-    // Level 1 victory condition: all available Neutral resource zones captured
-    if (gameState.level === 1 && zones.every((z) => z.owner !== "Neutral")) {
-        gameState.won = true;
-    }
-}
-
-function canAfford(cost) {
-    if (collidesWithObstacle(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2)) {
-        return false;
-    }
-    return (
-        gameState.gold >= (cost.gold || 0) &&
-        gameState.wood >= (cost.wood || 0) &&
-        gameState.food >= (cost.food || 0) &&
-        gameState.stone >= (cost.stone || 0)
-    );
-}
-
-function findSpawnTile() {
-    const { col: cx, row: cy } = playerKingdom.castle;
-    for (let radius = 1; radius <= 4; radius++) {
-        for (let r = cy - radius; r <= cy + radius; r++) {
-            for (let c = cx - radius; c <= cx + radius; c++) {
-                if (isTileWalkable(c, r, { id: -1 })) {
-                    return { col: c, row: r };
-                }
-            }
-        }
-    }
-    return null;
-}
-
-function recruitSoldier(unitDef) {
-    if (!canAfford(unitDef.cost)) return false;
-    const spawn = findSpawnTile();
-    if (!spawn) return false;
-
-    gameState.gold -= unitDef.cost.gold || 0;
-    gameState.wood -= unitDef.cost.wood || 0;
-    gameState.food -= unitDef.cost.food || 0;
-    gameState.stone -= unitDef.cost.stone || 0;
-
-    soldiers.push({
-        id: soldiers.length + 1,
-        col: spawn.col,
-        row: spawn.row,
-        x: spawn.col * TILE_SIZE,
-        y: spawn.row * TILE_SIZE,
-        path: [],
-        moveRange: unitDef.moveRange,
-        name: unitDef.name,
-    });
-    gameState.units = soldiers.length;
-    return true;
-}
-
-function canBuildAt(col, row) {
-    if (!isPlayerTile(col, row)) return false;
-    const t = mapGrid[row][col];
-    if (t !== TERRAIN.GRASS && t !== TERRAIN.FOREST) return false;
-    if (buildings.some((b) => b.col === col && b.row === row)) return false;
-    if (soldiers.some((s) => s.col === col && s.row === row)) return false;
-    return true;
-}
-
-function placeBuilding(col, row, buildDef) {
-    if (!canAfford(buildDef.cost) || !canBuildAt(col, row)) return false;
-
-    gameState.gold -= buildDef.cost.gold || 0;
-    gameState.wood -= buildDef.cost.wood || 0;
-    gameState.food -= buildDef.cost.food || 0;
-    gameState.stone -= buildDef.cost.stone || 0;
-
-    buildings.push({ type: buildDef.id, col, row });
-    gameState.selectedBuilding = null;
-    return true;
-}
-
-function drawBuildings() {
-    for (const b of buildings) {
-        const x = b.col * TILE_SIZE;
-        const y = b.row * TILE_SIZE;
-
-        if (b.type === "farm") {
-            ctx.fillStyle = "#ca8a04";
-            ctx.fillRect(x + 4, y + 6, 32, 28);
-            ctx.fillStyle = "#eab308";
-            ctx.fillRect(x + 6, y + 8, 12, 24);
-            ctx.fillStyle = "#991b1b";
-            ctx.fillRect(x + 20, y + 12, 14, 16);
-        } else if (b.type === "barracks") {
-            ctx.fillStyle = "#64748b";
-            ctx.fillRect(x + 5, y + 10, 30, 22);
-            ctx.fillStyle = "#1d4ed8";
-            ctx.fillRect(x + 5, y + 8, 30, 6);
-            ctx.fillStyle = "#334155";
-            ctx.fillRect(x + 16, y + 20, 8, 12);
-        } else if (b.type === "watchtower") {
-            ctx.fillStyle = "#94a3b8";
-            ctx.fillRect(x + 12, y + 8, 16, 26);
-            ctx.fillStyle = "#475569";
-            ctx.fillRect(x + 10, y + 5, 20, 6);
-            ctx.fillStyle = "#facc15";
-            ctx.fillRect(x + 18, y + 14, 4, 5);
-        } else if (b.type === "house") {
-            ctx.fillStyle = "#e2d5b5";
-            ctx.fillRect(x + 9, y + 16, 22, 16);
-            ctx.fillStyle = "#b45309";
-            ctx.beginPath();
-            ctx.moveTo(x + 6, y + 17);
-            ctx.lineTo(x + 20, y + 6);
-            ctx.lineTo(x + 34, y + 17);
-            ctx.closePath();
-            ctx.fill();
-            ctx.fillStyle = "#fef08a";
-            ctx.fillRect(x + 18, y + 21, 5, 5);
-        }
-    }
-}
-
-function drawBuildPanel() {
-    for (const b of BUILD_TYPES) {
-        const affordable = canAfford(b.cost);
-        const isSelected = gameState.selectedBuilding && gameState.selectedBuilding.id === b.id;
-
-        ctx.fillStyle = affordable ? "rgba(20, 83, 45, 0.9)" : "rgba(30, 41, 59, 0.78)";
-        ctx.strokeStyle = isSelected ? "#facc15" : affordable ? "#4ade80" : "#475569";
-        ctx.lineWidth = isSelected ? 2 : 1.5;
-        ctx.beginPath();
-        ctx.roundRect(b.x, b.y, b.w, b.h, 6);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = affordable ? "#f8fafc" : "#64748b";
-        ctx.font = "600 13px system-ui, sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        ctx.fillText(`Build ${b.label}`, b.x + 10, b.y + 5);
-
-        const costParts = [];
-        if (b.cost.gold) costParts.push(`${b.cost.gold}G`);
-        if (b.cost.wood) costParts.push(`${b.cost.wood}W`);
-        if (b.cost.stone) costParts.push(`${b.cost.stone}S`);
-
-        ctx.fillStyle = affordable ? "#cbd5e1" : "#475569";
-        ctx.font = "500 11px system-ui, sans-serif";
-        ctx.fillText(costParts.join("  "), b.x + 10, b.y + 20);
-    }
-}
-
-function drawRecruitPanel() {
-    for (const u of RECRUIT_UNITS) {
-        const affordable = canAfford(u.cost);
-
-        ctx.fillStyle = affordable ? "rgba(30, 58, 138, 0.9)" : "rgba(30, 41, 59, 0.78)";
-        ctx.strokeStyle = affordable ? "#60a5fa" : "#475569";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(u.x, u.y, u.w, u.h, 6);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = affordable ? "#f8fafc" : "#64748b";
-        ctx.font = "600 13px system-ui, sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        ctx.fillText(u.label, u.x + 10, u.y + 5);
-
-        const costParts = [];
-        if (u.cost.gold) costParts.push(`${u.cost.gold}G`);
-        if (u.cost.wood) costParts.push(`${u.cost.wood}W`);
-        if (u.cost.food) costParts.push(`${u.cost.food}F`);
-        if (u.cost.stone) costParts.push(`${u.cost.stone}S`);
-
-        ctx.fillStyle = affordable ? "#cbd5e1" : "#475569";
-        ctx.font = "500 11px system-ui, sans-serif";
-        ctx.fillText(costParts.join("  "), u.x + 10, u.y + 20);
-    }
-}
-
-function drawInstructionsPanel() {
-    if (gameState.level !== 1 || gameState.won) return;
-
-    const px = 16;
-    const py = 56;
-    const pw = 310;
-    const ph = 112;
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-    ctx.strokeStyle = "#475569";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(px, py, pw, ph, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#93c5fd";
-    ctx.font = "700 13px system-ui, sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillText("LEVEL 1 — PEACEFUL TRAINING", px + 12, py + 10);
-
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "500 12px system-ui, sans-serif";
-    ctx.fillText("• Select: Click a blue soldier", px + 12, py + 34);
-    ctx.fillText("• Move: Click a highlighted blue tile", px + 12, py + 52);
-    ctx.fillText("• Capture: Move into Neutral zones", px + 12, py + 70);
-    ctx.fillText("• Goal: Capture all available resource zones", px + 12, py + 88);
-}
-
-function drawVictoryOverlay() {
-    if (!gameState.won) return;
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
-    ctx.fillRect(0, 44, canvas.width, canvas.height - 44);
-
-    const bw = 460;
-    const bh = 180;
-    const bx = (canvas.width - bw) / 2;
-    const by = (canvas.height - bh) / 2;
-
-    ctx.fillStyle = "rgba(30, 58, 138, 0.95)";
-    ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#facc15";
-    ctx.font = "700 24px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("Level 1 Victory!", canvas.width / 2, by + 36);
-
-    const capturedCount = zones.filter((z) => z.owner === "Player").length;
-    ctx.fillStyle = "#93c5fd";
-    ctx.font = "600 15px system-ui, sans-serif";
-    ctx.fillText(`Territories Controlled: ${capturedCount} / ${zones.length}`, canvas.width / 2, by + 74);
-
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "500 14px system-ui, sans-serif";
-    ctx.fillText(
-        `Resources: ${gameState.gold} Gold  •  ${gameState.wood} Wood  •  ${gameState.food} Food  •  ${gameState.stone} Stone`,
-        canvas.width / 2,
-        by + 106
-    );
-
-    if (gameState.level === 1) {
-        ctx.fillStyle = "#16a34a";
-        ctx.strokeStyle = "#86efac";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(NEXT_LEVEL_BTN.x, NEXT_LEVEL_BTN.y, NEXT_LEVEL_BTN.w, NEXT_LEVEL_BTN.h, 6);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "600 13px system-ui, sans-serif";
-        ctx.fillText("Next Level (Level 2)", canvas.width / 2, NEXT_LEVEL_BTN.y + NEXT_LEVEL_BTN.h / 2);
-    } else {
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "500 13px system-ui, sans-serif";
-        ctx.fillText("Click Restart to play again.", canvas.width / 2, by + 144);
-    }
-    ctx.textAlign = "left";
-}
-
-function drawGameOverOverlay() {
-    if (!gameState.gameOver) return;
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-    ctx.fillRect(0, 44, canvas.width, canvas.height - 44);
-
-    const bw = 420;
-    const bh = 140;
-    const bx = (canvas.width - bw) / 2;
-    const by = (canvas.height - bh) / 2;
-
-    ctx.fillStyle = "rgba(127, 29, 29, 0.95)";
-    ctx.strokeStyle = "#f87171";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#fecaca";
-    ctx.font = "700 24px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("Time's Up — Game Over!", canvas.width / 2, by + 48);
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "500 14px system-ui, sans-serif";
-    ctx.fillText("Click Restart to try again.", canvas.width / 2, by + 94);
-    ctx.textAlign = "left";
-}
-
-function update(dt) {
-    if (gameState.won || gameState.gameOver) return;
-
-    gameState.time += dt;
-    if (gameState.level === 2) {
-        gameState.timeRemaining = Math.max(0, gameState.timeRemaining - dt);
-        if (gameState.timeRemaining <= 0) {
-            gameState.gameOver = true;
-            return;
-        }
-    }
-    updateMovingObstacles(dt);
-    gameState.resourceTimer += dt;
-
-    if (gameState.resourceTimer >= 3) {
-        gameState.resourceTimer -= 3;
-        for (const z of zones) {
-            if (z.owner === "Player") {
-                gameState.gold += z.resources.gold;
-                gameState.wood += z.resources.wood;
-                gameState.food += z.resources.food;
-                gameState.stone += z.resources.stone;
-            }
-        }
-    }
-
-    updateEnemyAI(dt);
-
-    const moveSpeed = 180; // pixels per second
-    for (const s of [...soldiers, ...enemySoldiers]) {
-        if (s.path.length > 0) {
-            const target = s.path[0];
-            const tx = target.col * TILE_SIZE;
-            const ty = target.row * TILE_SIZE;
-            const dx = tx - s.x;
-            const dy = ty - s.y;
-            const dist = Math.hypot(dx, dy);
-            const step = moveSpeed * dt;
-
-            if (dist <= step) {
-                s.x = tx;
-                s.y = ty;
-                s.col = target.col;
-                s.row = target.row;
-                s.path.shift();
-
-                if (s.path.length === 0) {
-                    const zone = getZoneAtPixel(s.x + TILE_SIZE / 2, s.y + TILE_SIZE / 2);
-                    if (zone && zone.owner === "Neutral") {
-                        if (s.id < 100) {
-                            captureZone(zone);
-                        } else {
-                            zone.owner = "Enemy";
-                            zone.captureStatus = "Enemy Held (Locked)";
+                // Expand player's visible kingdom territory
+                for (let r = zone.zy * ZONE_ROWS; r < (zone.zy + 1) * ZONE_ROWS; r++) {
+                    for (let c = zone.zx * ZONE_COLS; c < (zone.zx + 1) * ZONE_COLS; c++) {
+                        if (mapGrid[r][c] !== TERRAIN.UNEXPLORED) {
+                            playerKingdom.territory.add(`${c},${r}`);
                         }
                     }
                 }
-            } else {
-                const nextX = s.x + (dx / dist) * step;
-                const nextY = s.y + (dy / dist) * step;
-                if (!collidesWithObstacle(nextX + TILE_SIZE / 2, nextY + TILE_SIZE / 2)) {
-                    s.x = nextX;
-                    s.y = nextY;
+
+                // Grant zone capture resource bonus
+                gameState.gold += zone.resources.gold;
+                gameState.wood += zone.resources.wood;
+                gameState.food += zone.resources.food;
+                gameState.stone += zone.resources.stone;
+
+                // Level 1 victory condition: all available Neutral resource zones captured
+                if (gameState.level === 1 && zones.every((z) => z.owner !== "Neutral")) {
+                    gameState.won = true;
                 }
             }
-        }
-    }
-}
 
-function render() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    for (let row = 0; row < ROWS; row++) {
-        for (let col = 0; col < COLS; col++) {
-            const tile = mapGrid[row][col];
-            const x = col * TILE_SIZE;
-            const y = row * TILE_SIZE;
-
-            switch (tile) {
-                case TERRAIN.GRASS:
-                    drawGrass(x, y, col, row);
-                    break;
-                case TERRAIN.FOREST:
-                    drawForest(x, y, col, row);
-                    break;
-                case TERRAIN.RIVER:
-                    drawRiver(x, y, col, row);
-                    break;
-                case TERRAIN.MOUNTAIN:
-                    drawMountain(x, y, col, row);
-                    break;
-                case TERRAIN.CASTLE:
-                    drawCastle(x, y, col, row);
-                    break;
-                case TERRAIN.VILLAGE:
-                    drawVillage(x, y, col, row);
-                    break;
-                case TERRAIN.UNEXPLORED:
-                    drawUnexplored(x, y, col, row);
-                    break;
+            function canAfford(cost) {
+                if (collidesWithObstacle(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2)) {
+                    return false;
+                }
+                return (
+                    gameState.gold >= (cost.gold || 0) &&
+                    gameState.wood >= (cost.wood || 0) &&
+                    gameState.food >= (cost.food || 0) &&
+                    gameState.stone >= (cost.stone || 0)
+                );
             }
-        }
-    }
 
-    // Kingdom territory & boundary
-    drawKingdomBoundary();
+            function findSpawnTile() {
+                const { col: cx, row: cy } = playerKingdom.castle;
+                for (let radius = 1; radius <= 4; radius++) {
+                    for (let r = cy - radius; r <= cy + radius; r++) {
+                        for (let c = cx - radius; c <= cx + radius; c++) {
+                            if (isTileWalkable(c, r, { id: -1 })) {
+                                return { col: c, row: r };
+                            }
+                        }
+                    }
+                }
+                return null;
+            }
 
-    // Interactive territory zones
-    drawZones();
-    drawBuildings();
-    drawMovingObstacles();
-    drawEnemySoldiers();
-    drawSoldiers();
-    drawZoneInfoPanel();
-    drawRecruitPanel();
-    drawBuildPanel();
-    drawInstructionsPanel();
-    drawVictoryOverlay();
-    drawGameOverOverlay();
+            function recruitSoldier(unitDef) {
+                if (!canAfford(unitDef.cost)) return false;
+                const spawn = findSpawnTile();
+                if (!spawn) return false;
 
-    // Subtle grid overlay
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= canvas.width; x += TILE_SIZE) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, canvas.height);
-        ctx.stroke();
-    }
-    for (let y = 0; y <= canvas.height; y += TILE_SIZE) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(canvas.width, y);
-        ctx.stroke();
-    }
+                gameState.gold -= unitDef.cost.gold || 0;
+                gameState.wood -= unitDef.cost.wood || 0;
+                gameState.food -= unitDef.cost.food || 0;
+                gameState.stone -= unitDef.cost.stone || 0;
 
-    // Top HUD bar
-    ctx.fillStyle = "rgba(15, 20, 28, 0.88)";
-    ctx.fillRect(0, 0, canvas.width, 44);
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, 44);
-    ctx.lineTo(canvas.width, 44);
-    ctx.stroke();
+                soldiers.push({
+                    id: soldiers.length + 1,
+                    col: spawn.col,
+                    row: spawn.row,
+                    x: spawn.col * TILE_SIZE,
+                    y: spawn.row * TILE_SIZE,
+                    path: [],
+                    moveRange: unitDef.moveRange,
+                    name: unitDef.name,
+                });
+                gameState.units = soldiers.length;
+                return true;
+            }
 
-    const capturedCount = zones.filter((z) => z.owner === "Player").length;
+            function canBuildAt(col, row) {
+                if (!isPlayerTile(col, row)) return false;
+                const t = mapGrid[row][col];
+                if (t !== TERRAIN.GRASS && t !== TERRAIN.FOREST) return false;
+                if (buildings.some((b) => b.col === col && b.row === row)) return false;
+                if (soldiers.some((s) => s.col === col && s.row === row)) return false;
+                return true;
+            }
 
-    ctx.font = "600 14px system-ui, sans-serif";
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "left";
+            function placeBuilding(col, row, buildDef) {
+                if (!canAfford(buildDef.cost) || !canBuildAt(col, row)) return false;
 
-    // Resources & stats
-    ctx.fillStyle = "#facc15";
-    ctx.fillText(`Gold: ${gameState.gold}`, 18, 22);
+                gameState.gold -= buildDef.cost.gold || 0;
+                gameState.wood -= buildDef.cost.wood || 0;
+                gameState.food -= buildDef.cost.food || 0;
+                gameState.stone -= buildDef.cost.stone || 0;
 
-    ctx.fillStyle = "#a3e635";
-    ctx.fillText(`Wood: ${gameState.wood}`, 120, 22);
+                buildings.push({ type: buildDef.id, col, row });
+                gameState.selectedBuilding = null;
+                return true;
+            }
 
-    ctx.fillStyle = "#fb923c";
-    ctx.fillText(`Food: ${gameState.food}`, 224, 22);
+            function drawBuildings() {
+                for (const b of buildings) {
+                    const x = b.col * TILE_SIZE;
+                    const y = b.row * TILE_SIZE;
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillText(`Stone: ${gameState.stone}`, 324, 22);
+                    if (b.type === "farm") {
+                        ctx.fillStyle = "#ca8a04";
+                        ctx.fillRect(x + 4, y + 6, 32, 28);
+                        ctx.fillStyle = "#eab308";
+                        ctx.fillRect(x + 6, y + 8, 12, 24);
+                        ctx.fillStyle = "#991b1b";
+                        ctx.fillRect(x + 20, y + 12, 14, 16);
+                    } else if (b.type === "barracks") {
+                        ctx.fillStyle = "#64748b";
+                        ctx.fillRect(x + 5, y + 10, 30, 22);
+                        ctx.fillStyle = "#1d4ed8";
+                        ctx.fillRect(x + 5, y + 8, 30, 6);
+                        ctx.fillStyle = "#334155";
+                        ctx.fillRect(x + 16, y + 20, 8, 12);
+                    } else if (b.type === "watchtower") {
+                        ctx.fillStyle = "#94a3b8";
+                        ctx.fillRect(x + 12, y + 8, 16, 26);
+                        ctx.fillStyle = "#475569";
+                        ctx.fillRect(x + 10, y + 5, 20, 6);
+                        ctx.fillStyle = "#facc15";
+                        ctx.fillRect(x + 18, y + 14, 4, 5);
+                    } else if (b.type === "house") {
+                        ctx.fillStyle = "#e2d5b5";
+                        ctx.fillRect(x + 9, y + 16, 22, 16);
+                        ctx.fillStyle = "#b45309";
+                        ctx.beginPath();
+                        ctx.moveTo(x + 6, y + 17);
+                        ctx.lineTo(x + 20, y + 6);
+                        ctx.lineTo(x + 34, y + 17);
+                        ctx.closePath();
+                        ctx.fill();
+                        ctx.fillStyle = "#fef08a";
+                        ctx.fillRect(x + 18, y + 21, 5, 5);
+                    }
+                }
+            }
 
-    ctx.fillStyle = "#60a5fa";
-    ctx.fillText(`Territories: ${capturedCount}/${zones.length}`, 434, 22);
+            function drawBuildPanel() {
+                for (const b of BUILD_TYPES) {
+                    const affordable = canAfford(b.cost);
+                    const isSelected = gameState.selectedBuilding && gameState.selectedBuilding.id === b.id;
 
-    ctx.fillStyle = "#f472b6";
-    ctx.fillText(`Units: ${gameState.units}`, 590, 22);
+                    ctx.fillStyle = affordable ? "rgba(20, 83, 45, 0.9)" : "rgba(30, 41, 59, 0.78)";
+                    ctx.strokeStyle = isSelected ? "#facc15" : affordable ? "#4ade80" : "#475569";
+                    ctx.lineWidth = isSelected ? 2 : 1.5;
+                    ctx.beginPath();
+                    ctx.roundRect(b.x, b.y, b.w, b.h, 6);
+                    ctx.fill();
+                    ctx.stroke();
 
-    // Clear Level Indicator badge
-    const lvlX = canvas.width - 230;
-    ctx.fillStyle = "rgba(59, 130, 246, 0.22)";
-    ctx.strokeStyle = "#60a5fa";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(lvlX, 8, 96, 28, 6);
-    ctx.fill();
-    ctx.stroke();
+                    ctx.fillStyle = affordable ? "#f8fafc" : "#64748b";
+                    ctx.font = "600 13px system-ui, sans-serif";
+                    ctx.textAlign = "left";
+                    ctx.textBaseline = "top";
+                    ctx.fillText(`Build ${b.label}`, b.x + 10, b.y + 5);
 
-    ctx.fillStyle = "#eff6ff";
-    ctx.font = "700 13px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(`LEVEL ${gameState.level}`, lvlX + 48, 22);
+                    const costParts = [];
+                    if (b.cost.gold) costParts.push(`${b.cost.gold}G`);
+                    if (b.cost.wood) costParts.push(`${b.cost.wood}W`);
+                    if (b.cost.stone) costParts.push(`${b.cost.stone}S`);
 
-    // Level 2 Countdown Timer
-    if (gameState.level === 2) {
-        const secs = Math.ceil(gameState.timeRemaining);
-        const mins = Math.floor(secs / 60);
-        const remSecs = String(secs % 60).padStart(2, "0");
-        const urgent = secs <= 20;
+                    ctx.fillStyle = affordable ? "#cbd5e1" : "#475569";
+                    ctx.font = "500 11px system-ui, sans-serif";
+                    ctx.fillText(costParts.join("  "), b.x + 10, b.y + 20);
+                }
+            }
 
-        const timerX = lvlX - 114;
-        ctx.fillStyle = urgent ? "rgba(185, 28, 28, 0.35)" : "rgba(30, 41, 59, 0.9)";
-        ctx.strokeStyle = urgent ? "#f87171" : "#94a3b8";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(timerX, 8, 102, 28, 6);
-        ctx.fill();
-        ctx.stroke();
+            function drawRecruitPanel() {
+                for (const u of RECRUIT_UNITS) {
+                    const affordable = canAfford(u.cost);
 
-        ctx.fillStyle = urgent ? "#fecaca" : "#facc15";
-        ctx.font = "700 13px system-ui, sans-serif";
-        ctx.fillText(`TIME ${mins}:${remSecs}`, timerX + 51, 22);
-    }
+                    ctx.fillStyle = affordable ? "rgba(30, 58, 138, 0.9)" : "rgba(30, 41, 59, 0.78)";
+                    ctx.strokeStyle = affordable ? "#60a5fa" : "#475569";
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.roundRect(u.x, u.y, u.w, u.h, 6);
+                    ctx.fill();
+                    ctx.stroke();
 
-    // Restart Button
-    ctx.fillStyle = gameState.restartHovered ? "#dc2626" : "#b91c1c";
-    ctx.strokeStyle = "#fca5a5";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(RESTART_BTN.x, RESTART_BTN.y, RESTART_BTN.w, RESTART_BTN.h, 6);
-    ctx.fill();
-    ctx.stroke();
+                    ctx.fillStyle = affordable ? "#f8fafc" : "#64748b";
+                    ctx.font = "600 13px system-ui, sans-serif";
+                    ctx.textAlign = "left";
+                    ctx.textBaseline = "top";
+                    ctx.fillText(u.label, u.x + 10, u.y + 5);
 
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "600 13px system-ui, sans-serif";
-    ctx.fillText("Restart", RESTART_BTN.x + RESTART_BTN.w / 2, RESTART_BTN.y + RESTART_BTN.h / 2);
-    ctx.textAlign = "left";
-}
+                    const costParts = [];
+                    if (u.cost.gold) costParts.push(`${u.cost.gold}G`);
+                    if (u.cost.wood) costParts.push(`${u.cost.wood}W`);
+                    if (u.cost.food) costParts.push(`${u.cost.food}F`);
+                    if (u.cost.stone) costParts.push(`${u.cost.stone}S`);
 
-function gameLoop(timestamp) {
-    const dt = (timestamp - gameState.lastTime) / 1000;
-    gameState.lastTime = timestamp;
+                    ctx.fillStyle = affordable ? "#cbd5e1" : "#475569";
+                    ctx.font = "500 11px system-ui, sans-serif";
+                    ctx.fillText(costParts.join("  "), u.x + 10, u.y + 20);
+                }
+            }
 
-    update(dt);
-    render();
+            function drawInstructionsPanel() {
+                if (gameState.level !== 1 || gameState.won) return;
 
-    requestAnimationFrame(gameLoop);
-}
+                const px = 16;
+                const py = 56;
+                const pw = 310;
+                const ph = 112;
 
-function isInsideRestartBtn(mx, my) {
-    if (collidesWithObstacle(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2)) {
-        return false;
-    }
-    return (
-        mx >= RESTART_BTN.x &&
-        mx <= RESTART_BTN.x + RESTART_BTN.w &&
-        my >= RESTART_BTN.y &&
-        my <= RESTART_BTN.y + RESTART_BTN.h
-    );
-}
+                ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+                ctx.strokeStyle = "#475569";
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.roundRect(px, py, pw, ph, 8);
+                ctx.fill();
+                ctx.stroke();
 
-function restartGame() {
-    gameState.gold = 100;
-    gameState.wood = 50;
-    gameState.food = 80;
-    gameState.stone = 30;
-    gameState.units = 5;
-    gameState.level = 1;
-    gameState.resourceTimer = 0;
-    gameState.enemyAiTimer = 0;
-    gameState.selectedZone = null;
-    gameState.hoveredZone = null;
-    gameState.selectedSoldier = null;
-    gameState.selectedBuilding = null;
+                ctx.fillStyle = "#93c5fd";
+                ctx.font = "700 13px system-ui, sans-serif";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "top";
+                ctx.fillText("LEVEL 1 — PEACEFUL TRAINING", px + 12, py + 10);
 
-    playerKingdom.territory.clear();
-    initPlayerKingdom(2);
+                ctx.fillStyle = "#e2e8f0";
+                ctx.font = "500 12px system-ui, sans-serif";
+                ctx.fillText("• Select: Click a blue soldier", px + 12, py + 34);
+                ctx.fillText("• Move: Click a highlighted blue tile", px + 12, py + 52);
+                ctx.fillText("• Capture: Move into Neutral zones", px + 12, py + 70);
+                ctx.fillText("• Goal: Capture all available resource zones", px + 12, py + 88);
+            }
 
-    buildings.length = 0;
-    zones.length = 0;
-    initZones();
-    initSoldiers();
-    initEnemySoldiers();
-    initMovingObstacles();
-}
+            function drawVictoryOverlay() {
+                if (!gameState.won) return;
 
-canvas.addEventListener("mousemove", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const mx = (e.clientX - rect.left) * scaleX;
-    const my = (e.clientY - rect.top) * scaleY;
+                ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+                ctx.fillRect(0, 44, canvas.width, canvas.height - 44);
 
-    gameState.restartHovered = isInsideRestartBtn(mx, my);
-    canvas.style.cursor = gameState.restartHovered ? "pointer" : "default";
-    gameState.hoveredZone = my > 44 ? getZoneAtPixel(mx, my) : null;
-});
+                const bw = 460;
+                const bh = 180;
+                const bx = (canvas.width - bw) / 2;
+                const by = (canvas.height - bh) / 2;
 
-canvas.addEventListener("click", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const mx = (e.clientX - rect.left) * scaleX;
-    const my = (e.clientY - rect.top) * scaleY;
+                ctx.fillStyle = "rgba(30, 58, 138, 0.95)";
+                ctx.strokeStyle = "#facc15";
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.roundRect(bx, by, bw, bh, 12);
+                ctx.fill();
+                ctx.stroke();
 
-    if (isInsideRestartBtn(mx, my)) {
-        startLevel(1);
-        return;
-    }
+                ctx.fillStyle = "#facc15";
+                ctx.font = "700 24px system-ui, sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("Level 1 Victory!", canvas.width / 2, by + 36);
 
-    if (
-        gameState.won &&
-        gameState.level === 1 &&
-        mx >= NEXT_LEVEL_BTN.x &&
-        mx <= NEXT_LEVEL_BTN.x + NEXT_LEVEL_BTN.w &&
-        my >= NEXT_LEVEL_BTN.y &&
-        my <= NEXT_LEVEL_BTN.y + NEXT_LEVEL_BTN.h
-    ) {
-        startLevel(2);
-        return;
-    }
+                const capturedCount = zones.filter((z) => z.owner === "Player").length;
+                ctx.fillStyle = "#93c5fd";
+                ctx.font = "600 15px system-ui, sans-serif";
+                ctx.fillText(`Territories Controlled: ${capturedCount} / ${zones.length}`, canvas.width / 2, by + 74);
 
-    for (const u of RECRUIT_UNITS) {
-        if (mx >= u.x && mx <= u.x + u.w && my >= u.y && my <= u.y + u.h) {
-            recruitSoldier(u);
-            return;
-        }
-    }
+                ctx.fillStyle = "#e2e8f0";
+                ctx.font = "500 14px system-ui, sans-serif";
+                ctx.fillText(
+                    `Resources: ${gameState.gold} Gold  •  ${gameState.wood} Wood  •  ${gameState.food} Food  •  ${gameState.stone} Stone`,
+                    canvas.width / 2,
+                    by + 106
+                );
 
-    for (const b of BUILD_TYPES) {
-        if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
-            if (canAfford(b.cost)) {
-                gameState.selectedBuilding =
-                    gameState.selectedBuilding && gameState.selectedBuilding.id === b.id ? null : b;
+                if (gameState.level === 1) {
+                    ctx.fillStyle = "#16a34a";
+                    ctx.strokeStyle = "#86efac";
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.roundRect(NEXT_LEVEL_BTN.x, NEXT_LEVEL_BTN.y, NEXT_LEVEL_BTN.w, NEXT_LEVEL_BTN.h, 6);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    ctx.fillStyle = "#ffffff";
+                    ctx.font = "600 13px system-ui, sans-serif";
+                    ctx.fillText("Next Level (Level 2)", canvas.width / 2, NEXT_LEVEL_BTN.y + NEXT_LEVEL_BTN.h / 2);
+                } else {
+                    ctx.fillStyle = "#cbd5e1";
+                    ctx.font = "500 13px system-ui, sans-serif";
+                    ctx.fillText("Click Restart to play again.", canvas.width / 2, by + 144);
+                }
+                ctx.textAlign = "left";
+            }
+
+            function drawGameOverOverlay() {
+                if (!gameState.gameOver) return;
+
+                ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+                ctx.fillRect(0, 44, canvas.width, canvas.height - 44);
+
+                const bw = 420;
+                const bh = 140;
+                const bx = (canvas.width - bw) / 2;
+                const by = (canvas.height - bh) / 2;
+
+                ctx.fillStyle = "rgba(127, 29, 29, 0.95)";
+                ctx.strokeStyle = "#f87171";
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.roundRect(bx, by, bw, bh, 12);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = "#fecaca";
+                ctx.font = "700 24px system-ui, sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("Time's Up — Game Over!", canvas.width / 2, by + 48);
+
+                ctx.fillStyle = "#f8fafc";
+                ctx.font = "500 14px system-ui, sans-serif";
+                ctx.fillText("Click Restart to try again.", canvas.width / 2, by + 94);
+                ctx.textAlign = "left";
+            }
+
+            function update(dt) {
+                if (gameState.won || gameState.gameOver) return;
+
+                gameState.time += dt;
+                if (gameState.level === 2) {
+                    gameState.timeRemaining = Math.max(0, gameState.timeRemaining - dt);
+                    if (gameState.timeRemaining <= 0) {
+                        gameState.gameOver = true;
+                        return;
+                    }
+                }
+                updateMovingObstacles(dt);
+                gameState.resourceTimer += dt;
+
+                if (gameState.resourceTimer >= 3) {
+                    gameState.resourceTimer -= 3;
+                    for (const z of zones) {
+                        if (z.owner === "Player") {
+                            gameState.gold += z.resources.gold;
+                            gameState.wood += z.resources.wood;
+                            gameState.food += z.resources.food;
+                            gameState.stone += z.resources.stone;
+                        }
+                    }
+                }
+
+                updateEnemyAI(dt);
+
+                const moveSpeed = 180; // pixels per second
+                for (const s of [...soldiers, ...enemySoldiers]) {
+                    if (s.path.length > 0) {
+                        const target = s.path[0];
+                        const tx = target.col * TILE_SIZE;
+                        const ty = target.row * TILE_SIZE;
+                        const dx = tx - s.x;
+                        const dy = ty - s.y;
+                        const dist = Math.hypot(dx, dy);
+                        const step = moveSpeed * dt;
+
+                        if (dist <= step) {
+                            s.x = tx;
+                            s.y = ty;
+                            s.col = target.col;
+                            s.row = target.row;
+                            s.path.shift();
+
+                            if (s.path.length === 0) {
+                                const zone = getZoneAtPixel(s.x + TILE_SIZE / 2, s.y + TILE_SIZE / 2);
+                                if (zone && zone.owner === "Neutral") {
+                                    if (s.id < 100) {
+                                        captureZone(zone);
+                                    } else {
+                                        zone.owner = "Enemy";
+                                        zone.captureStatus = "Enemy Held (Locked)";
+                                    }
+                                }
+                            }
+                        } else {
+                            const nextX = s.x + (dx / dist) * step;
+                            const nextY = s.y + (dy / dist) * step;
+                            if (!collidesWithObstacle(nextX + TILE_SIZE / 2, nextY + TILE_SIZE / 2)) {
+                                s.x = nextX;
+                                s.y = nextY;
+                            }
+                        }
+                    }
+                }
+            }
+
+            function render() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                for (let row = 0; row < ROWS; row++) {
+                    for (let col = 0; col < COLS; col++) {
+                        const tile = mapGrid[row][col];
+                        const x = col * TILE_SIZE;
+                        const y = row * TILE_SIZE;
+
+                        switch (tile) {
+                            case TERRAIN.GRASS:
+                                drawGrass(x, y, col, row);
+                                break;
+                            case TERRAIN.FOREST:
+                                drawForest(x, y, col, row);
+                                break;
+                            case TERRAIN.RIVER:
+                                drawRiver(x, y, col, row);
+                                break;
+                            case TERRAIN.MOUNTAIN:
+                                drawMountain(x, y, col, row);
+                                break;
+                            case TERRAIN.CASTLE:
+                                drawCastle(x, y, col, row);
+                                break;
+                            case TERRAIN.VILLAGE:
+                                drawVillage(x, y, col, row);
+                                break;
+                            case TERRAIN.UNEXPLORED:
+                                drawUnexplored(x, y, col, row);
+                                break;
+                        }
+                    }
+                }
+
+                // Kingdom territory & boundary
+                drawKingdomBoundary();
+
+                // Interactive territory zones
+                drawZones();
+                drawBuildings();
+                drawMovingObstacles();
+                drawEnemySoldiers();
+                drawSoldiers();
+                drawZoneInfoPanel();
+                drawRecruitPanel();
+                drawBuildPanel();
+                drawInstructionsPanel();
+                drawVictoryOverlay();
+                drawGameOverOverlay();
+
+                // Subtle grid overlay
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+                ctx.lineWidth = 1;
+                for (let x = 0; x <= canvas.width; x += TILE_SIZE) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, canvas.height);
+                    ctx.stroke();
+                }
+                for (let y = 0; y <= canvas.height; y += TILE_SIZE) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(canvas.width, y);
+                    ctx.stroke();
+                }
+
+                // Top HUD bar
+                ctx.fillStyle = "rgba(15, 20, 28, 0.88)";
+                ctx.fillRect(0, 0, canvas.width, 44);
+                ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, 44);
+                ctx.lineTo(canvas.width, 44);
+                ctx.stroke();
+
+                const capturedCount = zones.filter((z) => z.owner === "Player").length;
+
+                ctx.font = "600 14px system-ui, sans-serif";
+                ctx.textBaseline = "middle";
+                ctx.textAlign = "left";
+
+                // Resources & stats
+                ctx.fillStyle = "#facc15";
+                ctx.fillText(`Gold: ${gameState.gold}`, 18, 22);
+
+                ctx.fillStyle = "#a3e635";
+                ctx.fillText(`Wood: ${gameState.wood}`, 120, 22);
+
+                ctx.fillStyle = "#fb923c";
+                ctx.fillText(`Food: ${gameState.food}`, 224, 22);
+
+                ctx.fillStyle = "#cbd5e1";
+                ctx.fillText(`Stone: ${gameState.stone}`, 324, 22);
+
+                ctx.fillStyle = "#60a5fa";
+                ctx.fillText(`Territories: ${capturedCount}/${zones.length}`, 434, 22);
+
+                ctx.fillStyle = "#f472b6";
+                ctx.fillText(`Units: ${gameState.units}`, 590, 22);
+
+                // Clear Level Indicator badge
+                const lvlX = canvas.width - 230;
+                ctx.fillStyle = "rgba(59, 130, 246, 0.22)";
+                ctx.strokeStyle = "#60a5fa";
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.roundRect(lvlX, 8, 96, 28, 6);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = "#eff6ff";
+                ctx.font = "700 13px system-ui, sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText(`LEVEL ${gameState.level}`, lvlX + 48, 22);
+
+                // Level 2 Countdown Timer
+                if (gameState.level === 2) {
+                    const secs = Math.ceil(gameState.timeRemaining);
+                    const mins = Math.floor(secs / 60);
+                    const remSecs = String(secs % 60).padStart(2, "0");
+                    const urgent = secs <= 20;
+
+                    const timerX = lvlX - 114;
+                    ctx.fillStyle = urgent ? "rgba(185, 28, 28, 0.35)" : "rgba(30, 41, 59, 0.9)";
+                    ctx.strokeStyle = urgent ? "#f87171" : "#94a3b8";
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.roundRect(timerX, 8, 102, 28, 6);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    ctx.fillStyle = urgent ? "#fecaca" : "#facc15";
+                    ctx.font = "700 13px system-ui, sans-serif";
+                    ctx.fillText(`TIME ${mins}:${remSecs}`, timerX + 51, 22);
+                }
+
+                // Restart Button
+                ctx.fillStyle = gameState.restartHovered ? "#dc2626" : "#b91c1c";
+                ctx.strokeStyle = "#fca5a5";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.roundRect(RESTART_BTN.x, RESTART_BTN.y, RESTART_BTN.w, RESTART_BTN.h, 6);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "600 13px system-ui, sans-serif";
+                ctx.fillText("Restart", RESTART_BTN.x + RESTART_BTN.w / 2, RESTART_BTN.y + RESTART_BTN.h / 2);
+                ctx.textAlign = "left";
+            }
+
+            function gameLoop(timestamp) {
+                const dt = (timestamp - gameState.lastTime) / 1000;
+                gameState.lastTime = timestamp;
+
+                update(dt);
+                render();
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            function isInsideRestartBtn(mx, my) {
+                if (collidesWithObstacle(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2)) {
+                    return false;
+                }
+                return (
+                    mx >= RESTART_BTN.x &&
+                    mx <= RESTART_BTN.x + RESTART_BTN.w &&
+                    my >= RESTART_BTN.y &&
+                    my <= RESTART_BTN.y + RESTART_BTN.h
+                );
+            }
+
+            function restartGame() {
+                gameState.gold = 100;
+                gameState.wood = 50;
+                gameState.food = 80;
+                gameState.stone = 30;
+                gameState.units = 5;
+                gameState.level = 1;
+                gameState.resourceTimer = 0;
+                gameState.enemyAiTimer = 0;
+                gameState.selectedZone = null;
+                gameState.hoveredZone = null;
                 gameState.selectedSoldier = null;
+                gameState.selectedBuilding = null;
+
+                playerKingdom.territory.clear();
+                initPlayerKingdom(2);
+
+                buildings.length = 0;
+                zones.length = 0;
+                initZones();
+                initSoldiers();
+                initEnemySoldiers();
+                initMovingObstacles();
             }
-            return;
-        }
-    }
 
-    if (my > 44) {
-        if (gameState.selectedBuilding) {
-            const targetCol = Math.floor(mx / TILE_SIZE);
-            const targetRow = Math.floor(my / TILE_SIZE);
-            if (placeBuilding(targetCol, targetRow, gameState.selectedBuilding)) {
-                return;
-            }
-        }
-        const clickedSoldier = getSoldierAtPixel(mx, my);
-        if (clickedSoldier) {
-            gameState.selectedSoldier = clickedSoldier;
-            return;
-        }
+            canvas.addEventListener("mousemove", (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const mx = (e.clientX - rect.left) * scaleX;
+                const my = (e.clientY - rect.top) * scaleY;
 
-        if (gameState.selectedSoldier) {
-            const targetCol = Math.floor(mx / TILE_SIZE);
-            const targetRow = Math.floor(my / TILE_SIZE);
-            const path = findPath(
-                gameState.selectedSoldier.col,
-                gameState.selectedSoldier.row,
-                targetCol,
-                targetRow,
-                gameState.selectedSoldier
-            );
-            if (path) {
-                gameState.selectedSoldier.path = path;
-                return;
-            }
-        }
+                gameState.restartHovered = isInsideRestartBtn(mx, my);
+                canvas.style.cursor = gameState.restartHovered ? "pointer" : "default";
+                gameState.hoveredZone = my > 44 ? getZoneAtPixel(mx, my) : null;
+            });
 
-        gameState.selectedSoldier = null;
+            canvas.addEventListener("click", (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const mx = (e.clientX - rect.left) * scaleX;
+                const my = (e.clientY - rect.top) * scaleY;
 
-        const clicked = getZoneAtPixel(mx, my);
-        if (clicked) {
-            gameState.selectedZone = clicked;
-        }
-    }
-});
+                if (isInsideRestartBtn(mx, my)) {
+                    startLevel(1);
+                    return;
+                }
 
-initPlayerKingdom(2);
-initZones();
-initSoldiers();
-initEnemySoldiers();
-initMovingObstacles();
+                if (
+                    gameState.won &&
+                    gameState.level === 1 &&
+                    mx >= NEXT_LEVEL_BTN.x &&
+                    mx <= NEXT_LEVEL_BTN.x + NEXT_LEVEL_BTN.w &&
+                    my >= NEXT_LEVEL_BTN.y &&
+                    my <= NEXT_LEVEL_BTN.y + NEXT_LEVEL_BTN.h
+                ) {
+                    startLevel(2);
+                    return;
+                }
 
-requestAnimationFrame((timestamp) => {
-    gameState.lastTime = timestamp;
-    gameLoop(timestamp);
-});
+                for (const u of RECRUIT_UNITS) {
+                    if (mx >= u.x && mx <= u.x + u.w && my >= u.y && my <= u.y + u.h) {
+                        recruitSoldier(u);
+                        return;
+                    }
+                }
+
+                for (const b of BUILD_TYPES) {
+                    if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
+                        if (canAfford(b.cost)) {
+                            gameState.selectedBuilding =
+                                gameState.selectedBuilding && gameState.selectedBuilding.id === b.id ? null : b;
+                            gameState.selectedSoldier = null;
+                        }
+                        return;
+                    }
+                }
+
+                if (my > 44) {
+                    if (gameState.selectedBuilding) {
+                        const targetCol = Math.floor(mx / TILE_SIZE);
+                        const targetRow = Math.floor(my / TILE_SIZE);
+                        if (placeBuilding(targetCol, targetRow, gameState.selectedBuilding)) {
+                            return;
+                        }
+                    }
+                    const clickedSoldier = getSoldierAtPixel(mx, my);
+                    if (clickedSoldier) {
+                        gameState.selectedSoldier = clickedSoldier;
+                        return;
+                    }
+
+                    if (gameState.selectedSoldier) {
+                        const targetCol = Math.floor(mx / TILE_SIZE);
+                        const targetRow = Math.floor(my / TILE_SIZE);
+                        const path = findPath(
+                            gameState.selectedSoldier.col,
+                            gameState.selectedSoldier.row,
+                            targetCol,
+                            targetRow,
+                            gameState.selectedSoldier
+                        );
+                        if (path) {
+                            gameState.selectedSoldier.path = path;
+                            return;
+                        }
+                    }
+
+                    gameState.selectedSoldier = null;
+
+                    const clicked = getZoneAtPixel(mx, my);
+                    if (clicked) {
+                        gameState.selectedZone = clicked;
+                    }
+                }
+            });
+
+            initPlayerKingdom(2);
+            initZones();
+            initSoldiers();
+            initEnemySoldiers();
+            initMovingObstacles();
+
+            requestAnimationFrame((timestamp) => {
+                gameState.lastTime = timestamp;
+                gameLoop(timestamp);
+            });
