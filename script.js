@@ -42,6 +42,31 @@ const RESTART_BTN = {
     h: 28,
 };
 
+const RECRUIT_UNITS = [
+    {
+        id: "spearman",
+        label: "Recruit Spearman",
+        name: "Spearman",
+        moveRange: 3,
+        cost: { gold: 30, wood: 20, food: 20, stone: 0 },
+        x: 16,
+        y: canvas.height - 96,
+        w: 210,
+        h: 36,
+    },
+    {
+        id: "knight",
+        label: "Recruit Knight",
+        name: "Knight",
+        moveRange: 4,
+        cost: { gold: 60, wood: 30, food: 40, stone: 15 },
+        x: 16,
+        y: canvas.height - 52,
+        w: 210,
+        h: 36,
+    },
+];
+
 const ZONE_NAMES = [
     "Frostpeak Wilds", "Highland Pass", "Eastern Ridge", "Shadowed Frontier",
     "Western Woods", "Heartland", "Riverbend", "Mistwood",
@@ -639,6 +664,83 @@ function captureZone(zone) {
     gameState.stone += zone.resources.stone;
 }
 
+function canAfford(cost) {
+    return (
+        gameState.gold >= (cost.gold || 0) &&
+        gameState.wood >= (cost.wood || 0) &&
+        gameState.food >= (cost.food || 0) &&
+        gameState.stone >= (cost.stone || 0)
+    );
+}
+
+function findSpawnTile() {
+    const { col: cx, row: cy } = playerKingdom.castle;
+    for (let radius = 1; radius <= 4; radius++) {
+        for (let r = cy - radius; r <= cy + radius; r++) {
+            for (let c = cx - radius; c <= cx + radius; c++) {
+                if (isTileWalkable(c, r, { id: -1 })) {
+                    return { col: c, row: r };
+                }
+            }
+        }
+    }
+    return null;
+}
+
+function recruitSoldier(unitDef) {
+    if (!canAfford(unitDef.cost)) return false;
+    const spawn = findSpawnTile();
+    if (!spawn) return false;
+
+    gameState.gold -= unitDef.cost.gold || 0;
+    gameState.wood -= unitDef.cost.wood || 0;
+    gameState.food -= unitDef.cost.food || 0;
+    gameState.stone -= unitDef.cost.stone || 0;
+
+    soldiers.push({
+        id: soldiers.length + 1,
+        col: spawn.col,
+        row: spawn.row,
+        x: spawn.col * TILE_SIZE,
+        y: spawn.row * TILE_SIZE,
+        path: [],
+        moveRange: unitDef.moveRange,
+        name: unitDef.name,
+    });
+    gameState.units = soldiers.length;
+    return true;
+}
+
+function drawRecruitPanel() {
+    for (const u of RECRUIT_UNITS) {
+        const affordable = canAfford(u.cost);
+
+        ctx.fillStyle = affordable ? "rgba(30, 58, 138, 0.9)" : "rgba(30, 41, 59, 0.78)";
+        ctx.strokeStyle = affordable ? "#60a5fa" : "#475569";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(u.x, u.y, u.w, u.h, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = affordable ? "#f8fafc" : "#64748b";
+        ctx.font = "600 13px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(u.label, u.x + 10, u.y + 5);
+
+        const costParts = [];
+        if (u.cost.gold) costParts.push(`${u.cost.gold}G`);
+        if (u.cost.wood) costParts.push(`${u.cost.wood}W`);
+        if (u.cost.food) costParts.push(`${u.cost.food}F`);
+        if (u.cost.stone) costParts.push(`${u.cost.stone}S`);
+
+        ctx.fillStyle = affordable ? "#cbd5e1" : "#475569";
+        ctx.font = "500 11px system-ui, sans-serif";
+        ctx.fillText(costParts.join("  "), u.x + 10, u.y + 20);
+    }
+}
+
 function update(dt) {
     gameState.time += dt;
     gameState.resourceTimer += dt;
@@ -729,6 +831,7 @@ function render() {
     drawZones();
     drawSoldiers();
     drawZoneInfoPanel();
+    drawRecruitPanel();
 
     // Subtle grid overlay
     ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
@@ -872,6 +975,13 @@ canvas.addEventListener("click", (e) => {
     if (isInsideRestartBtn(mx, my)) {
         restartGame();
         return;
+    }
+
+    for (const u of RECRUIT_UNITS) {
+        if (mx >= u.x && mx <= u.x + u.w && my >= u.y && my <= u.y + u.h) {
+            recruitSoldier(u);
+            return;
+        }
     }
 
     if (my > 44) {
