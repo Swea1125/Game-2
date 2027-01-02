@@ -26,6 +26,7 @@ const gameState = {
     stone: 30,
     units: 5,
     level: 1,
+    resourceTimer: 0,
     time: 0,
     lastTime: 0,
     hoveredZone: null,
@@ -87,6 +88,7 @@ function initZones() {
             let gold = 0;
             let wood = 0;
             let food = 0;
+            let stone = 0;
             let unexploredCount = 0;
             const totalTiles = ZONE_COLS * ZONE_ROWS;
 
@@ -95,8 +97,8 @@ function initZones() {
                     const t = mapGrid[r][c];
                     if (t === TERRAIN.FOREST) wood += 2;
                     else if (t === TERRAIN.VILLAGE) { gold += 5; food += 4; }
-                    else if (t === TERRAIN.CASTLE) gold += 10;
-                    else if (t === TERRAIN.MOUNTAIN) gold += 3;
+                    else if (t === TERRAIN.CASTLE) { gold += 10; stone += 2; }
+                    else if (t === TERRAIN.MOUNTAIN) { gold += 2; stone += 3; }
                     else if (t === TERRAIN.GRASS) food += 1;
                     else if (t === TERRAIN.UNEXPLORED) unexploredCount++;
                 }
@@ -122,7 +124,7 @@ function initZones() {
                 zy,
                 owner,
                 captureStatus,
-                resources: { gold, wood, food },
+                resources: { gold, wood, food, stone },
             });
         }
     }
@@ -634,10 +636,24 @@ function captureZone(zone) {
     gameState.gold += zone.resources.gold;
     gameState.wood += zone.resources.wood;
     gameState.food += zone.resources.food;
+    gameState.stone += zone.resources.stone;
 }
 
 function update(dt) {
     gameState.time += dt;
+    gameState.resourceTimer += dt;
+
+    if (gameState.resourceTimer >= 3) {
+        gameState.resourceTimer -= 3;
+        for (const z of zones) {
+            if (z.owner === "Player") {
+                gameState.gold += z.resources.gold;
+                gameState.wood += z.resources.wood;
+                gameState.food += z.resources.food;
+                gameState.stone += z.resources.stone;
+            }
+        }
+    }
 
     const moveSpeed = 180; // pixels per second
     for (const s of soldiers) {
@@ -821,6 +837,7 @@ function restartGame() {
     gameState.stone = 30;
     gameState.units = 5;
     gameState.level = 1;
+    gameState.resourceTimer = 0;
     gameState.selectedZone = null;
     gameState.hoveredZone = null;
     gameState.selectedSoldier = null;
