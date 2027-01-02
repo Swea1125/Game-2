@@ -353,14 +353,17 @@ function drawUnexplored(x, y, col, row) {
 }
 
 function drawKingdomBoundary() {
-    // Subtle territory tint
-    ctx.fillStyle = "rgba(59, 130, 246, 0.14)";
+    // Unified territory tint
+    ctx.fillStyle = "rgba(59, 130, 246, 0.18)";
     for (const key of playerKingdom.territory) {
         const [col, row] = key.split(",").map(Number);
         ctx.fillRect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE);
     }
 
-    // Crisp outer boundary lines
+    // Crisp, glowing connected outer boundary lines
+    ctx.save();
+    ctx.shadowColor = "#3b82f6";
+    ctx.shadowBlur = 8;
     ctx.strokeStyle = "#60a5fa";
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
@@ -395,6 +398,7 @@ function drawKingdomBoundary() {
             ctx.stroke();
         }
     }
+    ctx.restore();
 
     // Kingdom label above central castle
     const labelX = playerKingdom.castle.col * TILE_SIZE + TILE_SIZE / 2;
