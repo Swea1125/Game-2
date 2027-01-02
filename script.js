@@ -30,6 +30,7 @@ const gameState = {
     lastTime: 0,
     hoveredZone: null,
     selectedZone: null,
+    selectedSoldier: null,
     restartHovered: false,
 };
 
@@ -45,6 +46,34 @@ const ZONE_NAMES = [
     "Western Woods", "Heartland", "Riverbend", "Mistwood",
     "Southern Crags", "Greenvale", "Sunlit Plains", "Faravel",
 ];
+
+const soldiers = [];
+
+function initSoldiers() {
+    soldiers.length = 0;
+    const startPositions = [
+        { col: 8, row: 9, name: "Royal Guard" },
+        { col: 10, row: 9, name: "Vanguard" },
+        { col: 9, row: 8, name: "Scout" },
+        { col: 9, row: 10, name: "Spearman" },
+        { col: 8, row: 10, name: "Knight" },
+    ];
+    startPositions.forEach((pos, idx) => {
+        soldiers.push({
+            id: idx + 1,
+            col: pos.col,
+            row: pos.row,
+            moveRange: 3,
+            name: pos.name,
+        });
+    });
+}
+
+function getSoldierAtPixel(px, py) {
+    const col = Math.floor(px / TILE_SIZE);
+    const row = Math.floor(py / TILE_SIZE);
+    return soldiers.find((s) => s.col === col && s.row === row) || null;
+}
 
 const zones = [];
 
@@ -457,6 +486,79 @@ function drawZoneInfoPanel() {
     );
 }
 
+function drawMovementRange(soldier) {
+    for (let r = soldier.row - soldier.moveRange; r <= soldier.row + soldier.moveRange; r++) {
+        for (let c = soldier.col - soldier.moveRange; c <= soldier.col + soldier.moveRange; c++) {
+            if (r < 0 || r >= ROWS || c < 0 || c >= COLS) continue;
+            const dist = Math.abs(c - soldier.col) + Math.abs(r - soldier.row);
+            if (dist === 0 || dist > soldier.moveRange) continue;
+
+            const x = c * TILE_SIZE;
+            const y = r * TILE_SIZE;
+            ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+            ctx.fillRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+        }
+    }
+}
+
+function drawSoldiers() {
+    if (gameState.selectedSoldier) {
+        drawMovementRange(gameState.selectedSoldier);
+    }
+
+    for (const s of soldiers) {
+        const cx = s.col * TILE_SIZE + TILE_SIZE / 2;
+        const cy = s.row * TILE_SIZE + TILE_SIZE / 2;
+        const isSelected = gameState.selectedSoldier && gameState.selectedSoldier.id === s.id;
+
+        // Glowing selection circle
+        if (isSelected) {
+            const pulse = 1 + Math.sin(gameState.time * 5) * 0.12;
+            ctx.save();
+            ctx.shadowColor = "#38bdf8";
+            ctx.shadowBlur = 14;
+            ctx.strokeStyle = "#7dd3fc";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 17 * pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Unit shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 10, 10, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soldier body (royal blue tunic)
+        ctx.fillStyle = "#2563eb";
+        ctx.beginPath();
+        ctx.arc(cx, cy + 2, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#93c5fd";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Helmet
+        ctx.fillStyle = "#e2e8f0";
+        ctx.beginPath();
+        ctx.arc(cx, cy - 5, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spear / sword accent
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + 8, cy + 8);
+        ctx.lineTo(cx + 12, cy - 10);
+        ctx.stroke();
+    }
+}
+
 function update(dt) {
     gameState.time += dt;
 }
@@ -501,6 +603,7 @@ function render() {
 
     // Interactive territory zones
     drawZones();
+    drawSoldiers();
     drawZoneInfoPanel();
 
     // Subtle grid overlay
@@ -612,12 +715,14 @@ function restartGame() {
     gameState.level = 1;
     gameState.selectedZone = null;
     gameState.hoveredZone = null;
+    gameState.selectedSoldier = null;
 
     playerKingdom.territory.clear();
     initPlayerKingdom(2);
 
     zones.length = 0;
     initZones();
+    initSoldiers();
 }
 
 canvas.addEventListener("mousemove", (e) => {
@@ -645,6 +750,13 @@ canvas.addEventListener("click", (e) => {
         }
 
         if (my > 44) {
+            const clickedSoldier = getSoldierAtPixel(mx, my);
+            if (clickedSoldier) {
+                gameState.selectedSoldier = clickedSoldier;
+                return;
+            }
+            gameState.selectedSoldier = null;
+
             const clicked = getZoneAtPixel(mx, my);
             if (clicked) {
                 gameState.selectedZone = clicked;
@@ -654,6 +766,7 @@ canvas.addEventListener("click", (e) => {
 
 initPlayerKingdom(2);
 initZones();
+initSoldiers();
 
 requestAnimationFrame((timestamp) => {
     gameState.lastTime = timestamp;
