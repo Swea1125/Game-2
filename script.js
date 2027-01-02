@@ -172,6 +172,7 @@ function initZones() {
             }
 
             const isPlayerStart = zx === 1 && zy === 1;
+            const isEnemyStart = (zx === 1 && zy === 0) || (zx === 2 && zy === 1);
             const isUnexplored = unexploredCount > totalTiles * 0.6;
 
             let owner = "Neutral";
@@ -179,6 +180,9 @@ function initZones() {
             if (isPlayerStart) {
                 owner = "Player";
                 captureStatus = "Owned";
+            } else if (isEnemyStart) {
+                owner = "Enemy";
+                captureStatus = "Enemy Held (Locked)";
             } else if (isUnexplored) {
                 owner = "Unexplored";
                 captureStatus = "Locked (Unexplored)";
@@ -489,19 +493,31 @@ function drawZones() {
         const x = z.zx * zoneW;
         const y = z.zy * zoneH;
 
-        // Subtle dashed zone border
-        ctx.save();
-        ctx.setLineDash([6, 6]);
-        ctx.strokeStyle = z.owner === "Player" ? "rgba(96, 165, 250, 0.6)" : "rgba(255, 255, 255, 0.16)";
-        ctx.lineWidth = z.owner === "Player" ? 1.5 : 1;
-        ctx.strokeRect(x, y, zoneW, zoneH);
-        ctx.restore();
-
-        // Blue tint for Player-owned zones
+        // Territory state tint & dashed border
         if (z.owner === "Player") {
             ctx.fillStyle = "rgba(59, 130, 246, 0.15)";
             ctx.fillRect(x, y, zoneW, zoneH);
+        } else if (z.owner === "Enemy") {
+            ctx.fillStyle = "rgba(239, 68, 68, 0.18)";
+            ctx.fillRect(x, y, zoneW, zoneH);
+        } else if (z.owner === "Neutral") {
+            ctx.fillStyle = "rgba(250, 204, 21, 0.06)";
+            ctx.fillRect(x, y, zoneW, zoneH);
         }
+
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle =
+            z.owner === "Player"
+                ? "rgba(96, 165, 250, 0.6)"
+                : z.owner === "Enemy"
+                    ? "rgba(248, 113, 113, 0.7)"
+                    : z.owner === "Neutral"
+                        ? "rgba(250, 204, 21, 0.35)"
+                        : "rgba(255, 255, 255, 0.16)";
+        ctx.lineWidth = z.owner === "Player" || z.owner === "Enemy" ? 1.5 : 1;
+        ctx.strokeRect(x, y, zoneW, zoneH);
+        ctx.restore();
 
         // Highlight hovered or selected zone
         const isSelected = gameState.selectedZone && gameState.selectedZone.id === z.id;
