@@ -26,6 +26,7 @@ const gameState = {
     stone: 30,
     units: 5,
     level: 1,
+    won: false,
     resourceTimer: 0,
     enemyAiTimer: 0,
     enemyResources: { gold: 80, wood: 40, food: 60, stone: 20 },
@@ -708,6 +709,7 @@ function drawEnemySoldiers() {
 }
 
 function updateEnemyAI(dt) {
+    if (gameState.level === 1) return; // Level 1 is a peaceful training environment
     gameState.enemyAiTimer += dt;
     if (gameState.enemyAiTimer < 2.5) return;
     gameState.enemyAiTimer -= 2.5;
@@ -1036,6 +1038,67 @@ function drawRecruitPanel() {
     }
 }
 
+function drawInstructionsPanel() {
+    if (gameState.level !== 1 || gameState.won) return;
+
+    const px = 16;
+    const py = 56;
+    const pw = 310;
+    const ph = 112;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#93c5fd";
+    ctx.font = "700 13px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("LEVEL 1 — PEACEFUL TRAINING", px + 12, py + 10);
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "500 12px system-ui, sans-serif";
+    ctx.fillText("• Select: Click a blue soldier", px + 12, py + 34);
+    ctx.fillText("• Move: Click a highlighted blue tile", px + 12, py + 52);
+    ctx.fillText("• Capture: Move into Neutral zones", px + 12, py + 70);
+    ctx.fillText("• Goal: Capture all available resource zones", px + 12, py + 88);
+}
+
+function drawVictoryOverlay() {
+    if (!gameState.won) return;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.fillRect(0, 44, canvas.width, canvas.height - 44);
+
+    const bw = 420;
+    const bh = 130;
+    const bx = (canvas.width - bw) / 2;
+    const by = (canvas.height - bh) / 2;
+
+    ctx.fillStyle = "rgba(30, 58, 138, 0.95)";
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#facc15";
+    ctx.font = "700 24px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Level 1 Complete!", canvas.width / 2, by + 44);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "500 14px system-ui, sans-serif";
+    ctx.fillText("All available resource zones captured. Click Restart to play again.", canvas.width / 2, by + 84);
+    ctx.textAlign = "left";
+}
+
 function update(dt) {
     gameState.time += dt;
     gameState.resourceTimer += dt;
@@ -1137,6 +1200,8 @@ function update(dt) {
         drawZoneInfoPanel();
         drawRecruitPanel();
         drawBuildPanel();
+    drawInstructionsPanel();
+    drawVictoryOverlay();
 
         // Subtle grid overlay
         ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
